@@ -1,1260 +1,830 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+<!-- ============================================================
+  我们仨 · 家庭主页（单文件，可部署到 GitHub Pages）
+  ------------------------------------------------------------
+  使用说明：
+  1. 修改宝宝的出生日期：搜索 CONFIG.babyBirth（格式 YYYY-MM-DD）
+  2. 修改照片配文：搜索 PHOTOS 数组
+  3. 「给老婆的话」：搜索 LOVE_LETTER
+  4. 「爸爸 / 妈妈 / 宝宝」卡片文案：搜索 FAMILY_CARDS
+  照片请放在 index.html 同级的 images-webp/ 目录下（相对路径，
+  无论部署在 username.github.io 根目录还是仓库子路径都能正常显示）
+============================================================ -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>图片处理工具（裁剪 + 水印）</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&display=swap" rel="stylesheet">
+<title>我们仨 · 我们的家</title>
+<meta name="description" content="我们的家：爸爸、妈妈，和小宝贝的幸福小世界。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E💖%3C/text%3E%3C/svg%3E">
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; background: #f0f2f5; color: #333; }
-  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 20px; background: #fff; border-bottom: 1px solid #e5e5e5; }
-  h1 { font-size: 18px; margin-right: 8px; }
-  .btn { padding: 7px 14px; border: 1px solid #d9d9d9; border-radius: 6px; background: #fff; cursor: pointer; font-size: 14px; transition: .15s; }
-  .btn:hover { border-color: #1677ff; color: #1677ff; }
-  .btn.active { background: #1677ff; border-color: #1677ff; color: #fff; }
-  .btn.primary { background: #1677ff; border-color: #1677ff; color: #fff; }
-  .btn.primary:hover { background: #4096ff; }
-  .btn:disabled { opacity: .45; cursor: not-allowed; pointer-events: none; }
-  .ratio-group { display: flex; gap: 6px; flex-wrap: wrap; }
-  /* 拼图布局选择器（迷你示意图） */
-  .layout-btn { padding: 5px; }
-  .layout-icon { display: flex; flex-direction: column; gap: 2px; width: 30px; height: 24px; }
-  .li-row { display: flex; gap: 2px; flex: 1; }
-  .li-row i { flex: 1; background: #c9cdd4; border-radius: 1px; }
-  .layout-btn.active .li-row i { background: rgba(255,255,255,.9); }
-  main { display: flex; gap: 20px; padding: 20px; align-items: flex-start; }
-  .panel { background: #fff; border-radius: 8px; padding: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
-  .panel h2 { font-size: 14px; color: #666; margin-bottom: 12px; font-weight: 600; }
-  #stagePanel { max-width: 100%; overflow: auto; }
-  #stage { position: relative; display: inline-block; line-height: 0; touch-action: none; }
-  #stageCanvas { background: repeating-conic-gradient(#eee 0% 25%, #fff 0% 50%) 0 0 / 20px 20px; }
-  #placeholder { padding: 80px 60px; color: #999; font-size: 14px; text-align: center; border: 2px dashed #d9d9d9; border-radius: 8px; line-height: 1.8; }
-  .media-box { display: flex; align-items: center; justify-content: center; }
-  #stageBox { overflow: hidden; }
-  /* 裁剪框：box-shadow 实现框外变暗 */
-  #cropBox { position: absolute; display: none; border: 2px solid #fff; box-shadow: 0 0 0 9999px rgba(0,0,0,.45); cursor: move; }
-  .handle { position: absolute; width: 12px; height: 12px; background: #fff; border: 1.5px solid #1677ff; border-radius: 2px; }
-  .handle[data-handle="nw"] { left: -7px; top: -7px; cursor: nwse-resize; }
-  .handle[data-handle="ne"] { right: -7px; top: -7px; cursor: nesw-resize; }
-  .handle[data-handle="sw"] { left: -7px; bottom: -7px; cursor: nesw-resize; }
-  .handle[data-handle="se"] { right: -7px; bottom: -7px; cursor: nwse-resize; }
-  .side { display: flex; flex-direction: column; gap: 20px; width: 350px; max-width: 350px; flex: none; }
-  .field { margin-bottom: 12px; }
-  .field label { display: block; font-size: 13px; color: #555; margin-bottom: 4px; }
-  .field input[type="text"], .field select { width: 100%; padding: 6px 8px; border: 1px solid #d9d9d9; border-radius: 6px; font-size: 14px; }
-  .field input[type="range"], .field input[type="color"] { width: 100%; }
-  .field input:disabled { opacity: .45; }
-  .row { display: flex; gap: 10px; }
-  .row .field { flex: 1; }
-  #previewCanvas { max-width: 100%; border: 1px solid #eee; }
-  #previewHint { color: #999; font-size: 13px; }
-  /* 折叠面板（手风琴） */
-  .accordion { padding: 0; }
-  .acc-header { display: flex; align-items: center; gap: 8px; padding: 14px 16px; cursor: pointer; user-select: none; }
-  .accordion .acc-header h2 { margin-bottom: 0; }
-  .acc-summary { margin-left: auto; font-size: 13px; color: #999; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .acc-arrow { width: 8px; height: 8px; border-right: 1.5px solid #999; border-bottom: 1.5px solid #999; transform: rotate(45deg); transition: transform .15s; flex: none; }
-  .accordion.open .acc-arrow { transform: rotate(-135deg); }
-  .acc-body { display: grid; grid-template-rows: 0fr; padding: 0 16px; transition: grid-template-rows .25s ease; }
-  .acc-inner { overflow: hidden; min-height: 0; }
-  .accordion.open .acc-body { grid-template-rows: 1fr; }
-  .accordion.open .acc-inner { padding-bottom: 16px; }
-  /* 批处理弹框 */
-  .modal-mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 100; }
-  .modal-mask[hidden] { display: none; }
-  .modal { background: #fff; border-radius: 8px; padding: 20px; width: 420px; max-width: 92vw; box-shadow: 0 8px 30px rgba(0,0,0,.2); }
-  .modal-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-  .modal-header h2 { font-size: 15px; color: #333; }
-  .modal-close { border: none; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: #999; padding: 0 4px; }
-  .modal-close:hover { color: #333; }
+  :root{
+    --bg0:#120e1f;
+    --bg1:#1e1533;
+    --warm:#ffb347;
+    --rose:#ff7e8b;
+    --gold:#ffd79a;
+    --cream:#fdf3e3;
+    --muted:#c3b3d6;
+    --glass:rgba(255,255,255,.06);
+    --glass-line:rgba(255,255,255,.14);
+  }
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html{ scroll-behavior:smooth; scroll-padding-top:76px; }
+  body{
+    font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;
+    color:var(--cream);
+    background:
+      radial-gradient(1100px 600px at 85% -10%, rgba(255,126,139,.16), transparent 60%),
+      radial-gradient(900px 700px at -10% 30%, rgba(255,179,71,.12), transparent 60%),
+      linear-gradient(180deg, var(--bg0), var(--bg1) 45%, #17102b);
+    background-attachment:fixed;
+    min-height:100vh;
+    overflow-x:hidden;
+  }
+  ::selection{ background:rgba(255,126,139,.45); }
+
+  /* ---------- 背景 canvas ---------- */
+  #bg{ position:fixed; inset:0; width:100%; height:100%; z-index:0; pointer-events:none; }
+
+  /* ---------- 导航 ---------- */
+  nav{
+    position:fixed; top:0; left:0; right:0; z-index:50;
+    display:flex; align-items:center; gap:22px;
+    padding:14px 26px;
+    background:rgba(18,14,31,.55);
+    backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+    border-bottom:1px solid rgba(255,255,255,.07);
+  }
+  .logo{ font-family:"KaiTi","STKaiti","楷体",serif; font-size:20px; letter-spacing:2px;
+    color:var(--gold); text-shadow:0 0 18px rgba(255,179,71,.5); display:flex; align-items:center; gap:8px; }
+  nav .links{ margin-left:auto; display:flex; gap:6px; flex-wrap:wrap; }
+  nav .links a{
+    color:var(--muted); text-decoration:none; font-size:14px;
+    padding:6px 14px; border-radius:999px; transition:.25s;
+  }
+  nav .links a:hover{ color:var(--cream); }
+  nav .links a.active{ color:#fff; background:linear-gradient(135deg,rgba(255,179,71,.35),rgba(255,126,139,.35)); }
+
+  main{ position:relative; z-index:1; }
+
+  /* ---------- Hero ---------- */
+  .hero{
+    position:relative; min-height:100svh;
+    display:flex; align-items:center; justify-content:center;
+    padding:110px 20px 60px; overflow:hidden;
+  }
+  .hero-inner{ position:relative; z-index:3; text-align:center; max-width:820px; }
+  .greeting{ font-size:15px; color:var(--muted); letter-spacing:6px; margin-bottom:18px; }
+  h1.title{
+    font-family:"KaiTi","STKaiti","楷体",serif;
+    font-size:clamp(72px, 15vw, 170px); line-height:1.05; font-weight:700;
+    display:flex; justify-content:center; gap:.08em;
+  }
+  h1.title span{
+    background:linear-gradient(100deg,#fff2d8 10%, var(--gold) 35%, var(--rose) 75%, #ffb3c1);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+    filter:drop-shadow(0 0 26px rgba(255,159,120,.45));
+    opacity:0; transform:translateY(30px) scale(.85);
+    animation:pop .8s cubic-bezier(.2,1.4,.4,1) forwards;
+  }
+  h1.title span:nth-child(2){ animation-delay:.15s; }
+  h1.title span:nth-child(3){ animation-delay:.3s; }
+  @keyframes pop{ to{ opacity:1; transform:none; } }
+  .type-line{
+    margin-top:22px; font-size:clamp(16px,2.6vw,21px); color:var(--cream);
+    font-family:"KaiTi","STKaiti","楷体",serif; letter-spacing:3px; min-height:1.8em;
+  }
+  .caret{ display:inline-block; width:2px; height:1.1em; background:var(--gold);
+    vertical-align:-2px; margin-left:3px; animation:blink 1s step-end infinite; }
+  @keyframes blink{ 50%{ opacity:0; } }
+
+  .counters{ display:flex; gap:16px; justify-content:center; flex-wrap:wrap; margin-top:34px; }
+  .counter{
+    background:var(--glass); border:1px solid var(--glass-line); border-radius:16px;
+    padding:16px 26px; min-width:190px;
+    backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+    box-shadow:0 8px 30px rgba(0,0,0,.25);
+  }
+  .counter .num{
+    font-size:clamp(28px,4.5vw,40px); font-weight:700; font-variant-numeric:tabular-nums;
+    background:linear-gradient(90deg,var(--gold),var(--rose));
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+    text-shadow:0 0 30px rgba(255,158,110,.25); line-height:1.2;
+  }
+  .counter .lab{ font-size:12.5px; color:var(--muted); letter-spacing:2px; margin-top:6px; }
+
+  .hero-btns{ display:flex; gap:14px; justify-content:center; flex-wrap:wrap; margin-top:36px; }
+  .btn{
+    display:inline-block; padding:12px 26px; border-radius:999px; font-size:15px;
+    border:1px solid var(--glass-line); background:var(--glass); color:var(--cream);
+    text-decoration:none; cursor:pointer; transition:.25s; backdrop-filter:blur(8px);
+  }
+  .btn:hover{ transform:translateY(-3px); border-color:rgba(255,179,71,.6); }
+  .btn.primary{
+    background:linear-gradient(135deg,var(--warm),var(--rose)); border:none; color:#fff;
+    box-shadow:0 8px 26px rgba(255,126,139,.35);
+  }
+  .btn.primary:hover{ box-shadow:0 12px 34px rgba(255,126,139,.5); }
+
+  /* 漂浮的宝丽来照片 */
+  .polaroids{ position:absolute; inset:0; z-index:2; pointer-events:none; }
+  .polaroid-slot{ position:absolute; will-change:transform; transition:transform .35s ease-out; }
+  .polaroid{
+    background:#fff9f0; padding:9px 9px 30px; border-radius:4px;
+    box-shadow:0 14px 40px rgba(0,0,0,.45);
+    animation:floaty 6s ease-in-out infinite;
+    transform:rotate(var(--rot,0deg));
+  }
+  .polaroid::before{
+    content:""; position:absolute; left:50%; top:-12px; width:70px; height:22px;
+    transform:translateX(-50%) rotate(-3deg);
+    background:rgba(255,214,150,.5); border:1px solid rgba(255,255,255,.4);
+  }
+  .polaroid img{ display:block; width:var(--w,150px); height:var(--h,110px); object-fit:cover; border-radius:2px; }
+  .polaroid .cap{ font-family:"KaiTi","STKaiti","楷体",serif; color:#8a7566; font-size:13px;
+    text-align:center; padding-top:7px; letter-spacing:1px; }
+  @keyframes floaty{ 0%,100%{ transform:rotate(var(--rot,0deg)) translateY(0); } 50%{ transform:rotate(var(--rot,0deg)) translateY(-14px); } }
+  .ps1{ left:7%;  top:18%; } .ps2{ right:8%; top:14%; }
+  .ps3{ left:11%; bottom:16%; } .ps4{ right:10%; bottom:20%; } .ps5{ right:26%; top:6%; }
+  .ps1{ --d:26px; } .ps2{ --d:34px; } .ps3{ --d:22px; } .ps4{ --d:30px; } .ps5{ --d:18px; }
+
+  .scroll-hint{
+    position:absolute; bottom:26px; left:50%; transform:translateX(-50%);
+    color:var(--muted); font-size:13px; letter-spacing:3px; animation:bob 2s ease-in-out infinite; z-index:3;
+  }
+  @keyframes bob{ 0%,100%{ transform:translate(-50%,0); opacity:.7; } 50%{ transform:translate(-50%,8px); opacity:1; } }
+
+  /* ---------- 通用 section ---------- */
+  section{ padding:100px 20px; }
+  .wrap{ max-width:1100px; margin:0 auto; }
+  .sec-head{ text-align:center; margin-bottom:52px; }
+  .sec-head .en{ font-size:12px; letter-spacing:6px; color:var(--muted); text-transform:uppercase; }
+  .sec-head h2{
+    font-family:"KaiTi","STKaiti","楷体",serif; font-size:clamp(30px,5vw,44px);
+    margin-top:10px; letter-spacing:4px;
+    background:linear-gradient(90deg,var(--gold),var(--rose));
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .sec-head .sub{ color:var(--muted); font-size:14.5px; margin-top:12px; letter-spacing:1px; }
+
+  /* 滚动浮现 */
+  .reveal{ opacity:0; transform:translateY(36px); transition:opacity .8s ease, transform .8s ease; }
+  .reveal.in{ opacity:1; transform:none; }
+
+  /* ---------- 相册 ---------- */
+  .masonry{ columns:3 260px; column-gap:16px; }
+  .ph{
+    break-inside:avoid; margin-bottom:16px; position:relative; overflow:hidden;
+    border-radius:14px; cursor:zoom-in;
+    border:1px solid var(--glass-line); background:var(--glass);
+    box-shadow:0 10px 30px rgba(0,0,0,.35);
+  }
+  .ph img{ display:block; width:100%; transition:transform .6s ease; }
+  .ph:hover img{ transform:scale(1.06); }
+  .ph .ov{
+    position:absolute; inset:0; display:flex; align-items:flex-end;
+    background:linear-gradient(180deg,transparent 55%,rgba(20,12,30,.85));
+    opacity:0; transition:.35s;
+  }
+  .ph:hover .ov{ opacity:1; }
+  .ph .ov span{ padding:14px 16px; font-size:14px; color:#fff; font-family:"KaiTi","STKaiti","楷体",serif; letter-spacing:1px; }
+
+  /* ---------- 宝宝 ---------- */
+  .baby-grid{ display:grid; grid-template-columns:minmax(300px,420px) 1fr; gap:40px; align-items:start; }
+  @media (max-width:860px){ .baby-grid{ grid-template-columns:1fr; } }
+  .bday-card{
+    background:linear-gradient(160deg,rgba(255,179,71,.14),rgba(255,126,139,.1)),var(--glass);
+    border:1px solid rgba(255,179,71,.35); border-radius:22px; padding:34px 30px; text-align:center;
+    box-shadow:0 16px 50px rgba(255,140,110,.14);
+  }
+  .bday-card .big-date{
+    font-family:"KaiTi","STKaiti","楷体",serif; font-size:70px; font-weight:700; line-height:1;
+    background:linear-gradient(90deg,var(--gold),var(--rose));
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .bday-card .tags{ margin-top:14px; display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+  .tag{ font-size:13px; padding:5px 14px; border-radius:999px; border:1px solid rgba(255,179,71,.4); color:var(--gold); }
+  .dplus{ margin-top:26px; font-size:15px; color:var(--muted); letter-spacing:2px; }
+  .dplus b{
+    display:block; font-size:clamp(44px,7vw,58px); font-variant-numeric:tabular-nums; margin-top:4px;
+    background:linear-gradient(90deg,#fff2d8,var(--rose));
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+    text-shadow:0 0 40px rgba(255,158,110,.3);
+  }
+  .alive-clock{
+    margin-top:14px; font-variant-numeric:tabular-nums; font-size:26px; letter-spacing:4px;
+    color:var(--gold); text-shadow:0 0 22px rgba(255,179,71,.55);
+  }
+  .next-bd{ margin-top:18px; font-size:13.5px; color:var(--muted); }
+  .next-bd b{ color:var(--rose); font-size:16px; }
+
+  .timeline{ position:relative; padding-left:30px; }
+  .timeline::before{
+    content:""; position:absolute; left:8px; top:6px; bottom:6px; width:2px;
+    background:linear-gradient(180deg,var(--gold),var(--rose)); opacity:.5; border-radius:2px;
+  }
+  .tl-item{ position:relative; padding:0 0 30px 18px; }
+  .tl-item:last-child{ padding-bottom:0; }
+  .tl-item .dot{
+    position:absolute; left:-30px; top:4px; width:14px; height:14px; border-radius:50%;
+    background:linear-gradient(135deg,var(--gold),var(--rose));
+    box-shadow:0 0 16px rgba(255,150,110,.8);
+  }
+  .tl-item.future .dot{ background:transparent; border:2px dashed rgba(255,179,71,.7); box-shadow:none; }
+  .tl-item .tl-date{ font-size:12.5px; color:var(--muted); letter-spacing:2px; }
+  .tl-item .tl-date i{ font-style:normal; color:var(--gold); margin-left:8px; }
+  .tl-item h3{ font-size:18px; margin:6px 0 4px; letter-spacing:1px; }
+  .tl-item p{ font-size:14px; color:var(--muted); line-height:1.7; }
+
+  /* ---------- 我们仨 ---------- */
+  .fam-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:24px; }
+  @media (max-width:820px){ .fam-grid{ grid-template-columns:1fr; max-width:420px; margin:0 auto; } }
+  .fam-card{
+    background:var(--glass); border:1px solid var(--glass-line); border-radius:22px;
+    padding:36px 26px; text-align:center; transform-style:preserve-3d; transition:box-shadow .3s;
+    box-shadow:0 12px 40px rgba(0,0,0,.3);
+  }
+  .fam-card:hover{ box-shadow:0 20px 60px rgba(255,140,110,.18); }
+  .fam-card .avatar{
+    width:92px; height:92px; margin:0 auto 18px; border-radius:50%;
+    display:flex; align-items:center; justify-content:center; font-size:46px;
+    background:linear-gradient(135deg,rgba(255,179,71,.25),rgba(255,126,139,.25));
+    border:1px solid rgba(255,179,71,.4);
+    box-shadow:0 0 30px rgba(255,150,110,.25);
+  }
+  .fam-card h3{ font-size:21px; letter-spacing:3px; margin-bottom:4px; }
+  .fam-card .role{ font-size:12.5px; color:var(--gold); letter-spacing:3px; margin-bottom:14px; }
+  .fam-card p{ font-size:14.5px; color:var(--muted); line-height:1.9; }
+  .fam-card .mini{ margin-top:12px; font-variant-numeric:tabular-nums; color:var(--rose); font-size:14px; }
+
+  /* ---------- 页脚 ---------- */
+  footer{ position:relative; z-index:1; text-align:center; padding:70px 20px 50px; }
+  .heart-btn{
+    border:none; background:none; cursor:pointer; font-size:44px; line-height:1;
+    filter:drop-shadow(0 0 18px rgba(255,110,130,.7));
+    animation:beat 1.4s ease-in-out infinite;
+  }
+  @keyframes beat{ 0%,100%{ transform:scale(1); } 12%{ transform:scale(1.22); } 24%{ transform:scale(1); } 36%{ transform:scale(1.16); } }
+  footer p{ margin-top:16px; color:var(--muted); font-size:14px; letter-spacing:2px; line-height:2; }
+  footer .fine{ font-size:12px; opacity:.55; margin-top:10px; }
+  .burst-heart{
+    position:fixed; z-index:99; pointer-events:none; font-size:20px;
+    animation:burst 1s ease-out forwards;
+  }
+  @keyframes burst{ to{ transform:translate(var(--bx),var(--by)) scale(.4) rotate(var(--br)); opacity:0; } }
+
+  /* ---------- 灯箱 ---------- */
+  .lightbox{
+    position:fixed; inset:0; z-index:100; display:none;
+    align-items:center; justify-content:center;
+    background:rgba(10,6,20,.92); backdrop-filter:blur(8px);
+  }
+  .lightbox.open{ display:flex; }
+  .lightbox img{ max-width:92vw; max-height:80vh; border-radius:10px; box-shadow:0 20px 80px rgba(0,0,0,.8); }
+  .lb-cap{ position:absolute; bottom:5vh; left:50%; transform:translateX(-50%);
+    color:var(--cream); font-family:"KaiTi","STKaiti","楷体",serif; letter-spacing:2px; font-size:16px; }
+  .lb-btn{
+    position:absolute; border:none; cursor:pointer; color:var(--cream);
+    background:var(--glass); border:1px solid var(--glass-line); border-radius:50%;
+    width:46px; height:46px; font-size:20px; transition:.2s;
+  }
+  .lb-btn:hover{ background:rgba(255,179,71,.3); }
+  .lb-close{ top:22px; right:22px; }
+  .lb-prev{ left:18px; top:50%; transform:translateY(-50%); }
+  .lb-next{ right:18px; top:50%; transform:translateY(-50%); }
+
+  /* ---------- 惊喜弹窗 ---------- */
+  .modal-mask{
+    position:fixed; inset:0; z-index:110; display:none;
+    align-items:center; justify-content:center; padding:20px;
+    background:rgba(10,6,20,.8); backdrop-filter:blur(8px);
+  }
+  .modal-mask.open{ display:flex; }
+  .love-card{
+    position:relative; max-width:480px; width:100%; text-align:center;
+    background:linear-gradient(160deg,rgba(255,179,71,.16),rgba(255,126,139,.12)),rgba(30,20,50,.95);
+    border:1px solid rgba(255,179,71,.4); border-radius:24px; padding:46px 34px;
+    box-shadow:0 20px 80px rgba(255,130,120,.25);
+  }
+  .love-card .envelope{ font-size:52px; }
+  .love-card h3{ font-family:"KaiTi","STKaiti","楷体",serif; font-size:24px; margin:14px 0 18px; letter-spacing:4px; }
+  .love-card .line{
+    font-family:"KaiTi","STKaiti","楷体",serif; font-size:17px; line-height:2.1; color:var(--cream);
+    opacity:0; transform:translateY(14px);
+  }
+  .modal-mask.open .love-card .line{ animation:lineIn .7s ease forwards; }
+  .modal-mask.open .love-card .line:nth-child(4){ animation-delay:.25s; }
+  .modal-mask.open .love-card .line:nth-child(5){ animation-delay:.7s; }
+  .modal-mask.open .love-card .line:nth-child(6){ animation-delay:1.15s; }
+  @keyframes lineIn{ to{ opacity:1; transform:none; } }
+  .love-card .sign{ margin-top:22px; color:var(--gold); font-size:15px; letter-spacing:2px; }
+  .love-close{
+    position:absolute; top:14px; right:16px; border:none; background:none;
+    color:var(--muted); font-size:26px; cursor:pointer;
+  }
+  .love-close:hover{ color:var(--cream); }
+
+  @media (max-width:760px){
+    .polaroid-slot{ display:none; }
+    .ps5{ display:block; right:4%; top:9%; }
+    .ps5 .polaroid img{ --w:120px; --h:90px; }
+    nav{ padding:12px 14px; gap:10px; }
+    nav .links a{ padding:5px 9px; font-size:13px; }
+    section{ padding:76px 16px; }
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{ animation-duration:.001s !important; transition-duration:.001s !important; }
+    html{ scroll-behavior:auto; }
+  }
 </style>
 </head>
 <body>
 
-<header>
-  <h1>图片处理工具</h1>
-  <label class="btn" for="fileInput">选择图片</label>
-  <input id="fileInput" type="file" accept="image/*" multiple hidden>
-  <button class="btn" id="batchOpenBtn">批处理</button>
-  <select id="fmt" style="padding:6px 8px;border:1px solid #d9d9d9;border-radius:6px;font-size:14px;">
-    <option value="jpeg" selected>JPG</option>
-    <option value="png">PNG</option>
-  </select>
-  <button class="btn primary" id="saveBtn" disabled>保存图片</button>
-</header>
+<canvas id="bg"></canvas>
+
+<nav>
+  <div class="logo">💖 我们仨</div>
+  <div class="links">
+    <a href="#home" class="active">首页</a>
+    <a href="#gallery">相册</a>
+    <a href="#baby">小宝贝</a>
+    <a href="#family">我们</a>
+  </div>
+</nav>
 
 <main>
-  <div class="panel" id="stagePanel">
-      <h2>原图（拖动裁剪框选区，滚轮缩放，方向键平移）</h2>
-    <div class="media-box" id="stageBox">
-      <div id="stage">
-        <canvas id="stageCanvas" hidden></canvas>
-        <div id="cropBox">
-          <div class="handle" data-handle="nw"></div>
-          <div class="handle" data-handle="ne"></div>
-          <div class="handle" data-handle="sw"></div>
-          <div class="handle" data-handle="se"></div>
+  <!-- ============ 首屏 ============ -->
+  <section id="home" class="hero">
+    <div class="polaroids" id="polaroids"></div>
+    <div class="hero-inner">
+      <p class="greeting" id="greeting">WELCOME HOME</p>
+      <h1 class="title"><span>我</span><span>们</span><span>仨</span></h1>
+      <p class="type-line"><span id="typer"></span><span class="caret"></span></p>
+      <div class="counters">
+        <div class="counter">
+          <div class="num" id="daysAlive">--</div>
+          <div class="lab">宝宝来到世界的天数</div>
         </div>
-        <div id="placeholder">点击左上角「选择图片」开始<br>支持 JPG / PNG / WebP 等常见格式<br>选择多张图片自动进入拼图模式</div>
-      </div>
-    </div>
-  </div>
-
-  <div class="panel" id="previewPanel">
-    <h2>实时预览（处理结果）</h2>
-    <div class="media-box" id="previewBox">
-      <canvas id="previewCanvas" hidden></canvas>
-      <div id="previewHint">加载图片后此处实时显示处理效果</div>
-    </div>
-  </div>
-
-  <div class="side">
-    <div class="panel accordion open" id="cropPanel">
-      <div class="acc-header">
-        <h2>裁剪设置</h2>
-        <span class="acc-summary" id="cropSummary"></span>
-        <span class="acc-arrow"></span>
-      </div>
-      <div class="acc-body">
-        <div class="acc-inner">
-          <div class="ratio-group" id="ratioGroup" style="margin-bottom:12px;">
-            <button class="btn active" data-ratio="free">自由</button>
-            <button class="btn" data-ratio="1">1:1</button>
-            <button class="btn" data-ratio="1.3333">4:3</button>
-            <button class="btn" data-ratio="6inch">6寸</button>
-            <button class="btn" data-ratio="1.7778">16:9</button>
-            <button class="btn" data-ratio="0.5625">9:16</button>
-            <button class="btn" data-ratio="0.75">3:4</button>
-          </div>
-          <label style="display:flex;align-items:center;gap:5px;font-size:14px;cursor:pointer;" title="勾选后，选择特定比例时自动将裁剪框定位到画面主体最丰富的位置">
-            <input type="checkbox" id="smartCrop"> 智能定位
-          </label>
-          <div class="field" id="layoutField" hidden style="margin-top:12px;margin-bottom:0;">
-            <label>拼图布局</label>
-            <div id="layoutBar" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
-          </div>
+        <div class="counter">
+          <div class="num" id="nextBd">--</div>
+          <div class="lab">距离下一个生日（天）</div>
         </div>
       </div>
-    </div>
-
-    <div class="panel accordion" id="wmPanel">
-      <div class="acc-header">
-        <h2>水印设置</h2>
-        <span class="acc-summary" id="wmSummary"></span>
-        <span class="acc-arrow"></span>
+      <div class="hero-btns">
+        <a class="btn primary" href="#gallery">📷 翻看我们的相册</a>
+        <a class="btn" href="#baby">🍼 认识小宝贝</a>
+        <button class="btn" id="surpriseBtn">💌 打开有惊喜</button>
       </div>
-      <div class="acc-body">
-        <div class="acc-inner">
-          <div class="field">
-            <label>水印类型</label>
-            <select id="wmType">
-              <option value="text">文字水印</option>
-              <option value="time" selected>时间水印（从文件名解析）</option>
-              <option value="none">无</option>
-            </select>
+    </div>
+    <div class="scroll-hint">▾ 向下滚动</div>
+  </section>
+
+  <!-- ============ 相册 ============ -->
+  <section id="gallery">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="en">Our Moments</div>
+        <h2>时光相册</h2>
+        <p class="sub">咔嚓一声，幸福定格 · 每一帧都是我们的日常</p>
+      </div>
+      <div class="masonry reveal" id="masonry"></div>
+    </div>
+  </section>
+
+  <!-- ============ 宝宝 ============ -->
+  <section id="baby">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="en">Little Star</div>
+        <h2>我们的小宝贝</h2>
+        <p class="sub">6 月 8 日，你准时赴约，从此我们的世界亮了一度</p>
+      </div>
+      <div class="baby-grid">
+        <div class="bday-card reveal">
+          <div class="big-date">6.8</div>
+          <div class="tags">
+            <span class="tag">♊ 双子座</span>
+            <span class="tag" id="shuxiang">属相加载中</span>
+            <span class="tag">全家的小太阳 ☀️</span>
           </div>
-          <div class="field" id="wmTextField" hidden>
-            <label>水印文字</label>
-            <input type="text" id="wmText" value="© 我的水印">
+          <div class="dplus">
+            已陪伴我们
+            <b id="dplus">D + --</b>
           </div>
-          <div class="row">
-            <div class="field">
-              <label>字号（占图宽 <span id="wmSizeVal">2.5</span>%）</label>
-              <input type="range" id="wmSize" min="2" max="15" step="0.5" value="2.5">
-            </div>
-            <div class="field">
-              <label>透明度 <span id="wmOpacityVal">70</span>%</label>
-              <input type="range" id="wmOpacity" min="10" max="100" step="5" value="70">
-            </div>
-          </div>
-          <div class="row">
-            <div class="field">
-              <label>颜色</label>
-              <input type="color" id="wmColor" value="#ffffff" disabled style="height:34px;border:1px solid #d9d9d9;border-radius:6px;">
-              <label style="display:flex;align-items:center;gap:4px;margin-top:6px;font-size:13px;color:#555;cursor:pointer;">
-                <input type="checkbox" id="smartColor" checked> 智能最佳颜色
-              </label>
-            </div>
-            <div class="field">
-              <label>位置</label>
-              <select id="wmPos">
-                <option value="tl">左上</option><option value="tc">上中</option><option value="tr">右上</option>
-                <option value="cl">左中</option><option value="cc">居中</option><option value="cr">右中</option>
-                <option value="bl" selected>左下</option><option value="bc">下中</option><option value="br">右下</option>
-              </select>
-            </div>
-          </div>
+          <div class="alive-clock" id="aliveClock">--:--:--</div>
+          <div class="next-bd">🎂 距离下一个生日还有 <b id="nextBd2">--</b> 天</div>
+        </div>
+        <div class="timeline reveal" id="timeline">
+          <!-- 里程碑由 JS 根据出生日期自动计算生成 -->
         </div>
       </div>
     </div>
-  </div>
+  </section>
+
+  <!-- ============ 我们仨 ============ -->
+  <section id="family">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="en">Three Of Us</div>
+        <h2>我们仨</h2>
+        <p class="sub">一个不大不小的家，装得下全部的幸福</p>
+      </div>
+      <div class="fam-grid reveal" id="famGrid">
+        <!-- 卡片由 JS 渲染，文案见 FAMILY_CARDS -->
+      </div>
+    </div>
+  </section>
 </main>
 
-<!-- 批处理弹框 -->
-<div class="modal-mask" id="batchModal" hidden>
-  <div class="modal">
-    <div class="modal-header">
-      <h2>批处理（按当前设置处理整个目录）</h2>
-      <button class="modal-close" id="batchCloseBtn" title="关闭">×</button>
-    </div>
-    <div class="field">
-      <button class="btn" id="srcDirBtn">选择源目录</button>
-      <span id="srcDirName" style="font-size:13px;color:#666;margin-left:8px;">未选择</span>
-    </div>
-    <div class="field">
-      <button class="btn" id="dstDirBtn">选择目的目录</button>
-      <span id="dstDirName" style="font-size:13px;color:#666;margin-left:8px;">未选择</span>
-    </div>
-    <div class="field">
-      <label>输出文件名</label>
-      <select id="nameMode">
-        <option value="num" selected>阿拉伯数字（1、2、3…）</option>
-        <option value="orig">与原文件名一致</option>
-      </select>
-    </div>
-    <button class="btn primary" id="batchBtn" disabled>开始批处理</button>
-    <div id="batchProgress" style="font-size:13px;color:#666;margin-top:8px;"></div>
+<footer>
+  <button class="heart-btn" id="heartBtn" title="点我有惊喜">💗</button>
+  <p>Made with ❤ by 爸爸 · for 最爱的妈妈和小宝贝<br>因为你们，平凡的日子也在闪闪发光</p>
+  <p class="fine">© 2026 我们仨 · GitHub Pages</p>
+</footer>
+
+<!-- 灯箱 -->
+<div class="lightbox" id="lightbox">
+  <img id="lbImg" src="" alt="">
+  <div class="lb-cap" id="lbCap"></div>
+  <button class="lb-btn lb-close" id="lbClose">✕</button>
+  <button class="lb-btn lb-prev" id="lbPrev">‹</button>
+  <button class="lb-btn lb-next" id="lbNext">›</button>
+</div>
+
+<!-- 惊喜弹窗 -->
+<div class="modal-mask" id="loveMask">
+  <div class="love-card">
+    <button class="love-close" id="loveClose">✕</button>
+    <div class="envelope">💌</div>
+    <h3>致最爱的老婆</h3>
+    <p class="line">谢谢你，把我们的日子过成了童话；</p>
+    <p class="line">谢谢你，送给我世界上最好的礼物——<br>一个像你的小宝贝。</p>
+    <p class="line">往后的每一天，我们仨都要在一起。</p>
+    <div class="sign">—— 永远爱你的老公</div>
   </div>
 </div>
 
 <script>
-const stageCanvas   = document.getElementById('stageCanvas');
-const previewCanvas = document.getElementById('previewCanvas');
-const cropBox       = document.getElementById('cropBox');
-const stage         = document.getElementById('stage');
-const stageBox      = document.getElementById('stageBox');
-
-const MIN_CROP = 20;                           // 裁剪框最小尺寸(px)
-const previewBox = document.getElementById('previewBox');
-
-// 媒体区可用尺寸：高度保证首屏不纵向滚动可见，宽度为扣除设置区(350px)后的剩余一半
-function mediaMax() {
-  return {
-    w: Math.max(200, (window.innerWidth - 500) / 2),   // 500 = 设置区350 + main边距/间距/面板内边距约150
-    h: Math.max(200, window.innerHeight - 180),        // 180 = header + main边距 + 面板标题与内边距
-  };
-}
-
-// 原图/预览区设为同宽高的固定媒体区（视口）
-function sizeMediaBoxes() {
-  const { w, h } = mediaMax();
-  stageBox.style.width = w + 'px';  stageBox.style.height = h + 'px';
-  previewBox.style.width = w + 'px'; previewBox.style.height = h + 'px';
-}
-sizeMediaBoxes();
-
-// 按媒体区可用空间缩放显示原图
-function layoutStage() {
-  sizeMediaBoxes();
-  const { w: maxW, h: maxH } = mediaMax();
-  state.scale = Math.min(maxW / state.img.naturalWidth, maxH / state.img.naturalHeight, 1);
-  stageCanvas.width  = Math.round(state.img.naturalWidth  * state.scale);
-  stageCanvas.height = Math.round(state.img.naturalHeight * state.scale);
-  drawStage();
-}
-
-// 按视图参数（缩放/平移）把原图绘制到主画布；zoom=1 时恰好铺满
-function drawStage() {
-  const v = state.view;
-  stageCanvas.getContext('2d').drawImage(state.img, v.tx, v.ty, stageCanvas.width * v.zoom, stageCanvas.height * v.zoom);
-}
-
-const state = {
-  mode: 'single',                              // 'single' 单图 | 'collage' 拼图
-  images: [],                                  // 拼图模式的图片列表
-  cellEnergy: [],                              // 拼图中每张图的能量图缓存（智能定位用）
-  cellView: [],                                // 拼图每格的视图 {zoom, dx, dy}
-  activeCell: 0,                               // 拼图当前选中格
-  layoutIdx: 0,                                // 拼图布局索引
-  img: null,                                   // 原始图片
-  fileName: '',                                // 原始文件名（时间水印解析用）
-  timeText: null,                              // 时间水印文字（解析成功才有值）
-  smartCrop: false,                            // 智能定位开关
-  scale: 1,                                    // 显示尺寸 / 原始尺寸
-  ratioKey: 'free',                            // 选中的比例档位（原始值，6寸档为 '6inch'）
-  ratio: NaN,                                  // 裁剪比例(宽/高)，NaN=自由
-  crop: { x: 0, y: 0, w: 0, h: 0 },            // 裁剪框（显示坐标）
-  view: { zoom: 1, tx: 0, ty: 0 },             // 视图缩放/平移（zoom 下限 1 = 原始适应尺寸）
-  wm: { type: 'time', text: '© 我的水印', sizePct: 2.5, color: '#ffffff', opacity: 0.7, pos: 'bl', smartColor: true },
+/* =========================================================
+   配置区：改这里就行
+========================================================= */
+const CONFIG = {
+  babyBirth: '2026-06-08',   // ← 宝宝出生日期（格式必须是 YYYY-MM-DD）
 };
-let energy = null;                             // 显著性能量积分图（智能定位用）
+const BABY_AGE_TEXT = '家里的开心果，咿咿呀呀的一天';
 
-const clamp = (v, min, max) => Math.min(Math.max(v, min), max);
+// 照片列表（文件名放在 images-webp/ 下，配文可随意改）
+const PHOTOS = [
+  { src:'images-webp/31.webp',                  cap:'小小的人儿呀' },
+  { src:'images-webp/70.webp',                  cap:'大大的笑呀' },
+  { src:'images-webp/89.webp',                  cap:'今天也是可爱的一天' },
+  { src:'images-webp/108.webp',                 cap:'帅气的爷儿俩呀' },
+  { src:'images-webp/109.webp',                 cap:'陪你们的日子都是好日子' },
+  { src:'images-webp/edited_1792943415830.webp', cap:'阳光刚刚好，你也是' },
+  { src:'images-webp/edited_1792943528298.webp', cap:'咔嚓一声，幸福定格' },
+  { src:'images-webp/edited_1792944802231.webp', cap:'我们的日常，闪闪发光' },
+  { src:'images-webp/edited_1792991279134.webp', cap:'吃饭饭呀，嘎嘎香' },
+  { src:'images-webp/edited_1793031094908.webp', cap:'小手一挥，治愈一切' },
+  { src:'images-webp/edited_1793102112188.webp', cap:'对这个家很满意' },
+  { src:'images-webp/edited_1793102178835.webp', cap:'睡得香的嘞' },
+];
 
-// ---------- 图片加载 ----------
-document.getElementById('fileInput').addEventListener('change', e => {
-  const files = [...e.target.files].filter(f => f.type.startsWith('image/'));
-  if (!files.length) return;
-  if (files.length > 1) loadCollage(files);   // 多选自动进入拼图模式
-  else loadSingle(files[0]);
-  e.target.value = '';                        // 允许重复选择同一文件
-});
+// 「我们仨」卡片文案（想放真人照片的话，把 emoji 换成
+// '<img src="images-webp/xxx.webp" style="width:100%;height:100%;object-fit:cover;border-radius:50%">'）
+const FAMILY_CARDS = [
+  { emoji:'👨‍💻', name:'爸 爸', role:'家里的技术担当', text:'爱写代码，也爱拍下你们俩的每一个瞬间。相机里存得最多的，是你们的笑。' },
+  { emoji:'🌸',   name:'妈 妈', role:'家里最温柔的光', text:'把平凡的日子过成诗，把我们仨的小家，暖成了全世界最亮的地方。' },
+  { emoji:'👶',   name:'宝 宝', role:'6 月 8 日的小天使', text:BABY_AGE_TEXT, live:true },
+];
 
-function loadSingle(file) {
-  state.mode = 'single';
-  state.images = [];
-  document.getElementById('layoutField').hidden = true;
-  state.fileName = file.name;
-  const img = new Image();
-  img.onload = () => {
-    state.img = img;
-    resetView();
-    layoutStage();
-    stageCanvas.hidden = false;
-    document.getElementById('placeholder').hidden = true;
-    document.getElementById('saveBtn').disabled = false;
-    document.querySelector('#stagePanel h2').textContent = '原图（拖动裁剪框选区，滚轮缩放，方向键平移）';
-    energy = buildEnergy(img);
-    if (state.wm.type === 'time') resolveTimeText(true);
-    state.ratio = resolveRatio(state.ratioKey);   // 换图后重新判定6寸横竖版
-    applyRatio(state.ratio);
-    URL.revokeObjectURL(img.src);
-  };
-  img.src = URL.createObjectURL(file);
-}
+// 里程碑：天数从出生日起算，日期自动计算
+const MILESTONES = [
+  { d:0,   name:'出生',     text:'小小的你，准时赴约，从此我们家多了一个小小的大人物。' },
+  { d:30,  name:'满月',     text:'第一个小小纪念日，你已经会盯着我们看啦。' },
+  { d:100, name:'百日',     text:'百天啦，笑起来眼睛弯弯，像小月牙。' },
+  { d:182, name:'半岁',     text:'开始探索这个世界，翻个身都是大新闻。' },
+  { d:365, name:'一周岁',   text:'吹灭第一支蜡烛，愿你慢慢长大，慢慢来。' },
+];
 
-// 多图加载，完成后构建拼图
-function loadCollage(files) {
-  state.mode = 'collage';
-  state.img = null;
-  state.fileName = files[0].name;               // 时间水印取第一张文件名解析
-  state.cellEnergy = [];
-  state.layoutIdx = 0;
-  Promise.all(files.map(f => new Promise((res, rej) => {
-    const img = new Image();
-    img.onload = () => { URL.revokeObjectURL(img.src); res(img); };
-    img.onerror = () => rej(new Error(f.name));
-    img.src = URL.createObjectURL(f);
-  }))).then(imgs => {
-    state.images = imgs;
-    state.cellView = imgs.map(() => ({ zoom: 1, dx: 0, dy: 0 }));   // 每格独立的缩放/平移
-    state.activeCell = 0;
-    buildLayoutBar(imgs.length);
-    stageCanvas.hidden = false;
-    cropBox.style.display = 'none';             // 拼图模式无手动裁剪框
-    document.getElementById('placeholder').hidden = true;
-    document.getElementById('saveBtn').disabled = false;
-    document.querySelector('#stagePanel h2').textContent = `原图（已选 ${imgs.length} 张，拼图模式：点击选中，拖动换位，滚轮缩放，方向键平移）`;
-    if (state.wm.type === 'time') resolveTimeText(true);
-    buildCollage();
-  }).catch(err => alert('图片加载失败：' + err.message));
-}
-
-// ---------- 拼图 ----------
-// 布局用行分布表达：[1,2] = 上1张下2张；首个为默认布局
-const COLLAGE_LAYOUTS = {
-  2: [[2], [1, 1]],
-  3: [[1, 2], [2, 1], [3], [1, 1, 1]],
-  4: [[2, 2], [1, 3], [3, 1], [4], [1, 1, 1, 1]],
-  5: [[2, 3], [3, 2], [5], [1, 1, 1, 1, 1]],
-  6: [[3, 3], [2, 2, 2], [6], [1, 1, 1, 1, 1, 1]],
-  7: [[3, 4], [4, 3], [2, 3, 2]],
-  8: [[3, 3, 2], [2, 3, 3], [4, 4]],
-  9: [[3, 3, 3], [4, 5], [5, 4]],
+// 惊喜信的内容
+const LOVE_LETTER = {
+  title: '致最爱的老婆',
+  lines: [
+    '谢谢你，把我们的日子过成了童话；',
+    '谢谢你，送给我世界上最好的礼物——<br>一个像你的小宝贝。',
+    '往后的每一天，我们仨都要在一起。',
+  ],
+  sign: '—— 永远爱你的老公',
 };
 
-// 超出预设数量时的自动网格兜底
-function autoPattern(n) {
-  const cols = Math.ceil(Math.sqrt(n));
-  const p = [];
-  let left = n;
-  while (left > 0) { p.push(Math.min(cols, left)); left -= cols; }
-  return p;
-}
+/* =========================================================
+   以下为效果实现，无需修改
+========================================================= */
+const $ = s => document.querySelector(s);
+const pad = n => String(n).padStart(2,'0');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// 当前拼图布局的行分布
-function collagePattern() {
-  const n = state.images.length;
-  const list = COLLAGE_LAYOUTS[n] || [autoPattern(n)];
-  return list[Math.min(state.layoutIdx, list.length - 1)];
-}
+const birth = new Date(CONFIG.babyBirth + 'T00:00:00');
 
-// 拼图输出比例：自由 → 最大列数:行数；6寸 → 按网格方向定横竖版
-function collageRatio(pattern) {
-  const cols = Math.max(...pattern), rows = pattern.length;
-  if (state.ratioKey === '6inch') return cols >= rows ? 1.5 : 2 / 3;
-  return isNaN(state.ratio) ? cols / rows : state.ratio;
-}
+/* ---------- 时间问候 ---------- */
+(function(){
+  const h = new Date().getHours();
+  const g = h < 5 ? '夜深了，晚安' : h < 11 ? '早上好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好';
+  $('#greeting').textContent = g + ' · WELCOME HOME';
+})();
 
-// 布局选择器（迷你示意图图标）
-function buildLayoutBar(n) {
-  const field = document.getElementById('layoutField');
-  const bar = document.getElementById('layoutBar');
-  bar.innerHTML = '';
-  const list = COLLAGE_LAYOUTS[n] || [autoPattern(n)];
-  if (list.length < 2) { field.hidden = true; return; }
-  field.hidden = false;
-  list.forEach((pattern, idx) => {
-    const btn = document.createElement('button');
-    btn.className = 'btn layout-btn' + (idx === state.layoutIdx ? ' active' : '');
-    btn.title = pattern.join('+');
-    const icon = document.createElement('span');
-    icon.className = 'layout-icon';
-    pattern.forEach(count => {
-      const row = document.createElement('span');
-      row.className = 'li-row';
-      for (let c = 0; c < count; c++) row.appendChild(document.createElement('i'));
-      icon.appendChild(row);
-    });
-    btn.appendChild(icon);
-    btn.addEventListener('click', () => {
-      state.layoutIdx = idx;
-      bar.querySelectorAll('.layout-btn').forEach((b, j) => b.classList.toggle('active', j === idx));
-      if (state.images.length) buildCollage();
-    });
-    bar.appendChild(btn);
-  });
-}
-
-// 各单元格的目标矩形（显示/导出坐标，统一出口）
-function collageCells(W, H, pattern) {
-  const gap = Math.max(2, Math.round(W * 0.008));
-  const ch = (H - gap * (pattern.length + 1)) / pattern.length;
-  const rects = [];
-  let i = 0;
-  pattern.forEach((count, row) => {
-    const cw = (W - gap * (count + 1)) / count;
-    const dy = gap + row * (ch + gap);
-    for (let col = 0; col < count; col++, i++) {
-      rects.push({ x: gap + col * (cw + gap), y: dy, w: cw, h: ch });
-    }
-  });
-  return rects;
-}
-
-// 布局计算：比例档=均匀网格；自由档=行高由内容决定（同行同高、完整展示、无留白）
-function computeLayout(W, H, pattern) {
-  if (state.ratioKey === 'free') {
-    const gap = Math.max(2, Math.round(W * 0.008));
-    const rects = [];
-    let i = 0, y = gap;
-    pattern.forEach(count => {
-      const rowW = W - gap * (count + 1);
-      let sumA = 0;
-      for (let c = 0; c < count && i + c < state.images.length; c++) {
-        const im = state.images[i + c];
-        sumA += im.naturalWidth / im.naturalHeight;
-      }
-      const rh = sumA > 0 ? rowW / sumA : rowW;   // 行高 = 行宽 ÷ 行内宽高比之和
-      let x = gap;
-      for (let c = 0; c < count && i < state.images.length; c++, i++) {
-        const im = state.images[i];
-        const cw = rh * im.naturalWidth / im.naturalHeight;
-        rects.push({ x, y, w: cw, h: rh });
-        x += cw + gap;
-      }
-      y += rh + gap;
-    });
-    return { rects, H: y };
-  }
-  return { rects: collageCells(W, H, pattern), H };
-}
-
-// 主画布坐标下的单元格矩形列表
-function collageRects() {
-  return computeLayout(stageCanvas.width, stageCanvas.height, collagePattern()).rects;
-}
-
-// 单元格 zoom=1 适配：自由=contain 完整展示；其余=cover 铺满。返回适配尺寸与智能定位初始偏移（显示px）
-function cellFit(i, rc) {
-  const img = state.images[i];
-  const contain = state.ratioKey === 'free';
-  const f = contain ? Math.min(rc.w / img.naturalWidth, rc.h / img.naturalHeight)
-                    : Math.max(rc.w / img.naturalWidth, rc.h / img.naturalHeight);
-  let dx0 = 0, dy0 = 0;
-  if (!contain && state.smartCrop) {
-    const en = state.cellEnergy[i] || (state.cellEnergy[i] = buildEnergy(img));
-    const b = largestBox(img.naturalWidth, img.naturalHeight, rc.w / rc.h);
-    const p = smartPosition(en, img.naturalWidth, img.naturalHeight, b.w, b.h);
-    if (p) { dx0 = -p.x * f - (rc.w - img.naturalWidth * f) / 2; dy0 = -p.y * f - (rc.h - img.naturalHeight * f) / 2; }
-  }
-  return { w: img.naturalWidth * f, h: img.naturalHeight * f, dx0, dy0 };
-}
-
-// 平移钳制：缩放后小于格子 → 保持在格内（自由 contain）；大于格子 → 保持覆盖格子（cover）
-function clampCellView(i, rc) {
-  const v = state.cellView[i];
-  const fit = cellFit(i, rc);
-  const Dw = rc.w - fit.w * v.zoom, Dh = rc.h - fit.h * v.zoom;
-  v.dx = clamp(v.dx, Math.min(Dw, 0) - Dw / 2 - fit.dx0, Math.max(Dw, 0) - Dw / 2 - fit.dx0);
-  v.dy = clamp(v.dy, Math.min(Dh, 0) - Dh / 2 - fit.dy0, Math.max(Dh, 0) - Dh / 2 - fit.dy0);
-}
-
-// 光标命中的单元格索引（-1 = 空白处）
-function hitCell(mx, my) {
-  return collageRects()
-    .findIndex(rc => mx >= rc.x && mx <= rc.x + rc.w && my >= rc.y && my <= rc.y + rc.h);
-}
-
-// 交换两格：图片及其缩放/平移调整、能量图缓存一起走，选中态跟随被拖动的图
-function swapCells(i, j) {
-  [state.images[i], state.images[j]]         = [state.images[j], state.images[i]];
-  [state.cellView[i], state.cellView[j]]     = [state.cellView[j], state.cellView[i]];
-  [state.cellEnergy[i], state.cellEnergy[j]] = [state.cellEnergy[j], state.cellEnergy[i]];
-  state.activeCell = j;
-}
-
-// 绘制单格：整图按该格缩放/平移变换后绘制，溢出格子的部分被 clip 裁掉
-function drawCell(ctx, i, rc, dx, dy) {
-  const img = state.images[i];
-  const v = state.cellView[i] || { zoom: 1, dx: 0, dy: 0 };
-  const fit = cellFit(i, rc);
-  const destW = fit.w * v.zoom, destH = fit.h * v.zoom;
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(dx, dy, rc.w, rc.h);
-  ctx.clip();
-  ctx.drawImage(img, dx + (rc.w - destW) / 2 + fit.dx0 + v.dx, dy + (rc.h - destH) / 2 + fit.dy0 + v.dy, destW, destH);
-  ctx.restore();
-}
-
-// 把各图片填充进行布局；highlight 为选中/目标格索引；drag 为拖拽状态（仅主画布使用，预览/导出不带）
-function drawCollageCells(ctx, W, rects, highlight = -1, drag = null) {
-  rects.forEach((rc, i) => {
-    const img = state.images[i];
-    if (!img) return;
-    if (drag && i === drag.idx) {          // 拖动中：原位留灰底
-      ctx.fillStyle = 'rgba(0,0,0,.06)';
-      ctx.fillRect(rc.x, rc.y, rc.w, rc.h);
-      return;
-    }
-    drawCell(ctx, i, rc, rc.x, rc.y);
-    if (i === highlight) {
-      const lw = Math.max(2, W * 0.004);
-      ctx.save();
-      ctx.strokeStyle = '#1677ff';
-      ctx.lineWidth = lw;
-      ctx.strokeRect(rc.x + lw / 2, rc.y + lw / 2, rc.w - lw, rc.h - lw);
-      ctx.restore();
-    }
-  });
-  if (drag) {                              // 被拖动的图片半透明跟随光标
-    const rc = rects[drag.idx];
-    ctx.save();
-    ctx.globalAlpha = 0.85;
-    ctx.shadowColor = 'rgba(0,0,0,.3)';
-    ctx.shadowBlur = 12;
-    drawCell(ctx, drag.idx, rc, drag.x - rc.w / 2, drag.y - rc.h / 2);
-    ctx.restore();
-  }
-}
-
-// 拼图模式：点击选中，拖动到另一格松手换位
-let cellDrag = null;   // { idx, sx, sy, x, y, target, moved }
-
-stageCanvas.addEventListener('pointerdown', e => {
-  if (state.mode !== 'collage') return;
-  const r = stageCanvas.getBoundingClientRect();
-  const mx = e.clientX - r.left, my = e.clientY - r.top;
-  const idx = hitCell(mx, my);
-  if (idx < 0) return;
-  stageCanvas.setPointerCapture(e.pointerId);
-  cellDrag = { idx, sx: mx, sy: my, x: mx, y: my, target: idx, moved: false };
-  if (idx !== state.activeCell) { state.activeCell = idx; buildCollage(); }
-});
-
-stageCanvas.addEventListener('pointermove', e => {
-  if (!cellDrag) return;
-  const r = stageCanvas.getBoundingClientRect();
-  const mx = e.clientX - r.left, my = e.clientY - r.top;
-  cellDrag.x = mx; cellDrag.y = my;
-  if (!cellDrag.moved && Math.hypot(mx - cellDrag.sx, my - cellDrag.sy) > 5) cellDrag.moved = true;
-  if (cellDrag.moved) {
-    cellDrag.target = hitCell(mx, my);
-    buildCollage(cellDrag);
-  }
-});
-
-stageCanvas.addEventListener('pointerup', () => {
-  if (!cellDrag) return;
-  const { idx, target, moved } = cellDrag;
-  cellDrag = null;
-  if (moved && target >= 0 && target !== idx) swapCells(idx, target);
-  if (moved) buildCollage();
-});
-
-stageCanvas.addEventListener('pointercancel', () => {
-  if (!cellDrag) return;
-  cellDrag = null;
-  buildCollage();
-});
-
-// 按当前比例、布局与媒体区尺寸构建拼图到主画布；drag 为拖拽换位状态
-function buildCollage(drag = null) {
-  const pattern = collagePattern();
-  const { w: maxW, h: maxH } = mediaMax();
-  let outW, outH, rects;
-  if (state.ratioKey === 'free') {
-    // 自由：宽度占满媒体区，高度由图片内容决定（完整展示无留白）；超高则整体等比缩小
-    outW = maxW;
-    let lay = computeLayout(outW, 0, pattern);
-    if (lay.H > maxH) {
-      outW = Math.round(outW * maxH / lay.H);
-      lay = computeLayout(outW, 0, pattern);
-    }
-    outH = Math.round(lay.H);
-    rects = lay.rects;
-  } else {
-    const r = collageRatio(pattern);
-    if (maxW / maxH > r) { outH = maxH; outW = Math.round(maxH * r); }
-    else { outW = maxW; outH = Math.round(maxW / r); }
-    rects = computeLayout(outW, outH, pattern).rects;
-  }
-  stageCanvas.width = outW; stageCanvas.height = outH;
-  const ctx = stageCanvas.getContext('2d');
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, outW, outH);
-  // 布局/比例可能已变化，先钳制各格平移量再绘制
-  state.images.forEach((_, i) => { if (state.cellView[i]) clampCellView(i, rects[i]); });
-  drawCollageCells(ctx, outW, rects, drag ? drag.target : state.activeCell, drag);
-  if (!drag) energy = buildEnergy(stageCanvas);   // 供智能取色统计拼图整体色调
-  renderPreview();
-}
-
-// 窗口尺寸变化时重排：画布重缩放，裁剪框按比例换算保持相对位置
-window.addEventListener('resize', () => {
-  if (state.mode === 'collage') { if (state.images.length) buildCollage(); return; }
-  if (!state.img) return;
-  const oldScale = state.scale;
-  resetView();
-  layoutStage();
-  const f = state.scale / oldScale;
-  if (Math.abs(f - 1) < 1e-6) return;
-  const c = state.crop;
-  state.crop = { x: c.x * f, y: c.y * f, w: c.w * f, h: c.h * f };
-  updateCropBox();
-  renderPreview();
-});
-
-// ---------- 裁剪比例切换 ----------
-// 解析比例值；6寸按图片横竖版自动选择 3:2 / 2:3（未加载图片时默认横版）
-function resolveRatio(key) {
-  if (key === 'free') return NaN;
-  if (key === '6inch') return (state.img && state.img.naturalHeight > state.img.naturalWidth) ? 2 / 3 : 1.5;
-  return parseFloat(key);
-}
-
-document.getElementById('ratioGroup').addEventListener('click', e => {
-  const btn = e.target.closest('button');
-  if (!btn) return;
-  document.querySelectorAll('#ratioGroup .btn').forEach(b => b.classList.toggle('active', b === btn));
-  state.ratioKey = btn.dataset.ratio;
-  state.ratio = resolveRatio(state.ratioKey);
-  updateSummaries();
-  if (state.mode === 'collage') { if (state.images.length) buildCollage(); }
-  else if (state.img) applyRatio(state.ratio);
-});
-
-// 比例 r 下能放入 W×H 的最大框（返回宽高及居中位置）
-function largestBox(W, H, r) {
-  let w = W, h = H;
-  if (!isNaN(r)) {
-    h = w / r;
-    if (h > H) { h = H; w = h * r; }
-  }
-  return { w, h, cx: (W - w) / 2, cy: (H - h) / 2 };
-}
-
-// 按比例生成最大裁剪框（默认居中；勾选智能定位时自动移到画面主体处）
-function applyRatio(r) {
-  const W = stageCanvas.width, H = stageCanvas.height;
-  const { w, h, cx, cy } = largestBox(W, H, r);
-  let x = cx, y = cy;
-  if (state.smartCrop && !isNaN(r)) {
-    const p = smartPosition(energy, W, H, w, h);
-    if (p) { x = p.x; y = p.y; }
-  }
-  state.crop = { x, y, w, h };
-  if (state.view.zoom > 1) { clampView(); drawStage(); }
-  updateCropBox();
-  renderPreview();
-}
-
-function updateCropBox() {
-  const c = state.crop;
-  cropBox.style.display = 'block';
-  cropBox.style.left   = c.x + 'px';
-  cropBox.style.top    = c.y + 'px';
-  cropBox.style.width  = c.w + 'px';
-  cropBox.style.height = c.h + 'px';
-}
-
-// ---------- 裁剪框拖动 / 缩放 ----------
-let drag = null;
-cropBox.addEventListener('pointerdown', e => {
-  e.preventDefault();
-  const r = stage.getBoundingClientRect();
-  drag = {
-    handle: e.target.dataset.handle || null,   // null=移动, 'nw/ne/sw/se'=缩放
-    sx: e.clientX - r.left,
-    sy: e.clientY - r.top,
-    crop: { ...state.crop },
-  };
-  cropBox.setPointerCapture(e.pointerId);
-});
-
-cropBox.addEventListener('pointermove', e => {
-  if (!drag) return;
-  const r = stage.getBoundingClientRect();
-  const mx = e.clientX - r.left, my = e.clientY - r.top;
-  const W = stageCanvas.width, H = stageCanvas.height;
-  const c0 = drag.crop;
-
-  if (!drag.handle) {
-    // 移动：整体平移并限制在图内
-    state.crop = {
-      x: clamp(c0.x + mx - drag.sx, 0, W - c0.w),
-      y: clamp(c0.y + my - drag.sy, 0, H - c0.h),
-      w: c0.w, h: c0.h,
-    };
-  } else {
-    // 缩放：以对角为锚点，锁定比例时宽高联动
-    const hd = drag.handle;
-    const ax = hd.includes('w') ? c0.x + c0.w : c0.x;
-    const ay = hd.includes('n') ? c0.y + c0.h : c0.y;
-    const maxW = hd.includes('w') ? ax : W - ax;
-    const maxH = hd.includes('n') ? ay : H - ay;
-    let w, h;
-    if (isNaN(state.ratio)) {
-      w = Math.abs(mx - ax);
-      h = Math.abs(my - ay);
+/* ---------- 打字机 ---------- */
+(function(){
+  const WORDS = [
+    '爸爸的肩膀，妈妈的怀抱',
+    '还有咯咯笑个不停的小家伙',
+    '平凡的日子，因为你们闪闪发光',
+  ];
+  const el = $('#typer');
+  let wi = 0, ci = 0, del = false;
+  (function type(){
+    const w = WORDS[wi];
+    el.textContent = w.slice(0, ci);
+    let t;
+    if (!del){
+      if (ci < w.length){ ci++; t = 120; }
+      else { del = true; t = 2400; }
     } else {
-      w = Math.max(Math.abs(mx - ax), Math.abs(my - ay) * state.ratio);
-      h = w / state.ratio;
+      if (ci > 0){ ci--; t = 40; }
+      else { del = false; wi = (wi + 1) % WORDS.length; t = 420; }
     }
-    if (w > maxW) { w = maxW; if (!isNaN(state.ratio)) h = w / state.ratio; }
-    if (h > maxH) { h = maxH; if (!isNaN(state.ratio)) w = h * state.ratio; }
-    w = Math.max(MIN_CROP, w);
-    h = Math.max(MIN_CROP, h);
-    state.crop = {
-      x: hd.includes('w') ? ax - w : ax,
-      y: hd.includes('n') ? ay - h : ay,
-      w, h,
+    setTimeout(type, t);
+  })();
+})();
+
+/* ---------- 计时器 ---------- */
+(function(){
+  const dA = $('#daysAlive'), dB = $('#nextBd'), dP = $('#dplus'),
+        clock = $('#aliveClock'), nB2 = $('#nextBd2');
+  const SX = ['猴','鸡','狗','猪','鼠','牛','虎','兔','龙','蛇','马','羊'];
+  $('#shuxiang').textContent = '属' + SX[birth.getFullYear() % 12];
+
+  function tick(){
+    const now = new Date();
+    const diff = Math.max(0, now - birth);
+    const days = Math.floor(diff / 864e5);
+    dA.textContent = days.toLocaleString();
+    dP.textContent = 'D + ' + days.toLocaleString();
+    clock.textContent = pad(Math.floor(diff/36e5)%24) + ':' + pad(Math.floor(diff/6e4)%60) + ':' + pad(Math.floor(diff/1e3)%60);
+    let nb = new Date(now.getFullYear(), birth.getMonth(), birth.getDate());
+    if (nb <= now) nb = new Date(now.getFullYear() + 1, birth.getMonth(), birth.getDate());
+    const left = Math.ceil((nb - now) / 864e5);
+    dB.textContent = left; nB2.textContent = left;
+  }
+  tick(); setInterval(tick, 1000);
+})();
+
+/* ---------- 时间轴 ---------- */
+(function(){
+  const box = $('#timeline');
+  const fmt = d => (d.getFullYear()) + '.' + (d.getMonth()+1) + '.' + d.getDate();
+  const now = Date.now();
+  box.innerHTML = MILESTONES.map(m => {
+    const date = new Date(birth.getTime() + m.d * 864e5);
+    const past = date.getTime() <= now;
+    return `<div class="tl-item ${past ? '' : 'future'}">
+      <span class="dot"></span>
+      <div class="tl-date">${fmt(date)}<i>D+${m.d}</i></div>
+      <h3>${m.name}</h3><p>${m.text}</p>
+    </div>`;
+  }).join('');
+})();
+
+/* ---------- 相册 ---------- */
+const masonry = $('#masonry');
+masonry.innerHTML = PHOTOS.map((p,i) => `
+  <figure class="ph" data-i="${i}">
+    <img src="${p.src}" alt="${p.cap}" loading="lazy">
+    <figcaption class="ov"><span>${p.cap}</span></figcaption>
+  </figure>`).join('');
+
+/* ---------- 宝丽来 ---------- */
+(function(){
+  const picks = [0, 5, 3, 10, 8];
+  const rots = [-7, 6, -5, 8, -4];
+  const slots = ['ps1','ps2','ps3','ps4','ps5'];
+  $('#polaroids').innerHTML = picks.map((pi, i) => `
+    <div class="polaroid-slot ${slots[i]}" data-depth="${14 + i * 6}">
+      <figure class="polaroid" style="--rot:${rots[i]}deg" id="pol${i}">
+        <img src="${PHOTOS[pi].src}" alt="" loading="lazy" style="--w:${120 + i*8}px;--h:${92 + i*6}px">
+        <div class="cap">${PHOTOS[pi].cap}</div>
+      </figure>
+    </div>`).join('');
+  // 让 5 张照片浮动节奏错开
+  document.querySelectorAll('.polaroid').forEach((el, i) => {
+    el.style.animationDelay = (i * .9) + 's';
+    el.style.animationDuration = (5.5 + i * .7) + 's';
+  });
+
+  // 鼠标视差
+  if (!reduced && matchMedia('(pointer:fine)').matches){
+    const hero = $('#home');
+    hero.addEventListener('mousemove', e => {
+      const r = hero.getBoundingClientRect();
+      const mx = (e.clientX - r.left) / r.width - .5;
+      const my = (e.clientY - r.top) / r.height - .5;
+      document.querySelectorAll('.polaroid-slot').forEach(slot => {
+        const d = +slot.dataset.depth;
+        slot.style.transform = `translate(${(-mx * d).toFixed(1)}px, ${(-my * d).toFixed(1)}px)`;
+      });
+    }, { passive:true });
+  }
+})();
+
+/* ---------- 家庭卡片（3D 倾斜） ---------- */
+(function(){
+  const grid = $('#famGrid');
+  grid.innerHTML = FAMILY_CARDS.map(c => `
+    <div class="fam-card">
+      <div class="avatar">${c.emoji}</div>
+      <h3>${c.name}</h3>
+      <div class="role">${c.role}</div>
+      <p>${c.text}</p>
+      ${c.live ? '<div class="mini" id="famBabyAge"></div>' : ''}
+    </div>`).join('');
+  const mini = $('#famBabyAge');
+  if (mini){
+    const up = () => {
+      const d = Math.floor(Math.max(0, Date.now() - birth) / 864e5);
+      mini.textContent = '🌍 来到世界 ' + d.toLocaleString() + ' 天';
+    };
+    up(); setInterval(up, 30000);
+  }
+  if (!reduced && matchMedia('(pointer:fine)').matches){
+    grid.querySelectorAll('.fam-card').forEach(card => {
+      card.addEventListener('mousemove', e => {
+        const r = card.getBoundingClientRect();
+        const rx = ((e.clientY - r.top) / r.height - .5) * -10;
+        const ry = ((e.clientX - r.left) / r.width - .5) * 10;
+        card.style.transform = `perspective(700px) rotateX(${rx}deg) rotateY(${ry}deg)`;
+      });
+      card.addEventListener('mouseleave', () => { card.style.transform = ''; });
+    });
+  }
+})();
+
+/* ---------- 惊喜弹窗（内容取 LOVE_LETTER） ---------- */
+(function(){
+  const mask = $('#loveMask');
+  mask.querySelector('h3').textContent = LOVE_LETTER.title;
+  mask.querySelector('.sign').textContent = LOVE_LETTER.sign;
+  const ps = mask.querySelectorAll('.line');
+  LOVE_LETTER.lines.forEach((t, i) => { if (ps[i]) ps[i].innerHTML = t; });
+  $('#surpriseBtn').addEventListener('click', () => mask.classList.add('open'));
+  $('#loveClose').addEventListener('click', () => mask.classList.remove('open'));
+  mask.addEventListener('click', e => { if (e.target === mask) mask.classList.remove('open'); });
+})();
+
+/* ---------- 灯箱 ---------- */
+(function(){
+  const box = $('#lightbox'), img = $('#lbImg'), cap = $('#lbCap');
+  let cur = 0;
+  function show(i){
+    cur = (i + PHOTOS.length) % PHOTOS.length;
+    img.src = PHOTOS[cur].src; cap.textContent = PHOTOS[cur].cap;
+  }
+  function open(i){ show(i); box.classList.add('open'); }
+  function close(){ box.classList.remove('open'); }
+  masonry.addEventListener('click', e => {
+    const fig = e.target.closest('.ph');
+    if (fig) open(+fig.dataset.i);
+  });
+  $('#lbClose').addEventListener('click', close);
+  $('#lbPrev').addEventListener('click', () => show(cur - 1));
+  $('#lbNext').addEventListener('click', () => show(cur + 1));
+  box.addEventListener('click', e => { if (e.target === box) close(); });
+  document.addEventListener('keydown', e => {
+    if (!box.classList.contains('open')) return;
+    if (e.key === 'Escape') close();
+    if (e.key === 'ArrowLeft') show(cur - 1);
+    if (e.key === 'ArrowRight') show(cur + 1);
+  });
+  let tx = 0;
+  box.addEventListener('touchstart', e => { tx = e.touches[0].clientX; }, { passive:true });
+  box.addEventListener('touchend', e => {
+    const dx = e.changedTouches[0].clientX - tx;
+    if (Math.abs(dx) > 45) show(cur + (dx < 0 ? 1 : -1));
+  }, { passive:true });
+})();
+
+/* ---------- 滚动浮现 + 导航高亮 ---------- */
+(function(){
+  const io = new IntersectionObserver(es => es.forEach(en => {
+    if (en.isIntersecting){ en.target.classList.add('in'); io.unobserve(en.target); }
+  }), { threshold:.12 });
+  document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+
+  const links = document.querySelectorAll('nav .links a');
+  const secIO = new IntersectionObserver(es => es.forEach(en => {
+    if (en.isIntersecting){
+      links.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + en.target.id));
+    }
+  }), { rootMargin:'-45% 0px -50% 0px' });
+  ['home','gallery','baby','family'].forEach(id => { const s = document.getElementById(id); if (s) secIO.observe(s); });
+})();
+
+/* ---------- 爱心迸发 ---------- */
+(function(){
+  const btn = $('#heartBtn');
+  const EMO = ['💖','💕','💗','💘','✨'];
+  btn.addEventListener('click', () => {
+    const r = btn.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    for (let i = 0; i < 14; i++){
+      const s = document.createElement('span');
+      s.className = 'burst-heart';
+      s.textContent = EMO[i % EMO.length];
+      const ang = Math.random() * Math.PI * 2, dist = 60 + Math.random() * 110;
+      s.style.left = cx + 'px'; s.style.top = cy + 'px';
+      s.style.setProperty('--bx', Math.cos(ang) * dist + 'px');
+      s.style.setProperty('--by', (Math.sin(ang) * dist - 40) + 'px');
+      s.style.setProperty('--br', (Math.random() * 120 - 60) + 'deg');
+      document.body.appendChild(s);
+      setTimeout(() => s.remove(), 1000);
+    }
+  });
+})();
+
+/* ---------- 背景粒子：暖色星尘 + 飘浮爱心 ---------- */
+(function(){
+  const cv = $('#bg'), ctx = cv.getContext('2d');
+  let W, H, stars = [], hearts = [], mouse = { x:-9e9, y:-9e9 };
+  const DPR = Math.min(devicePixelRatio || 1, 2);
+
+  function resize(){
+    W = innerWidth; H = innerHeight;
+    cv.width = W * DPR; cv.height = H * DPR;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const n = reduced ? 24 : Math.min(90, Math.floor(W * H / 16000));
+    stars = Array.from({ length:n }, () => ({
+      x:Math.random() * W, y:Math.random() * H,
+      r:.6 + Math.random() * 1.6,
+      color:Math.random() < .5 ? '255,209,154' : '255,158,150',
+      base:.25 + Math.random() * .55, phase:Math.random() * Math.PI * 2,
+      tw:.4 + Math.random() * 1.2,
+      vx:(Math.random() - .5) * .12, vy:(Math.random() - .5) * .12,
+    }));
+    hearts = Array.from({ length: reduced ? 0 : 7 }, () => newHeart(true));
+  }
+  function newHeart(anyY){
+    return {
+      x:Math.random() * W,
+      y:anyY ? Math.random() * H : H + 30,
+      s:7 + Math.random() * 12,
+      vy:.25 + Math.random() * .45, vx:(Math.random() - .5) * .2,
+      a:.15 + Math.random() * .3, wob:Math.random() * Math.PI * 2,
+      color:Math.random() < .5 ? '255,126,139' : '255,179,150',
     };
   }
-  if (state.view.zoom > 1) { clampView(); drawStage(); }   // 缩放状态下调整裁剪框，保持图片覆盖框区
-  updateCropBox();
-  renderPreview();
-});
-
-cropBox.addEventListener('pointerup',     () => { drag = null; });
-cropBox.addEventListener('pointercancel', () => { drag = null; });
-
-// ---------- 视图缩放（滚轮）与平移（方向键）：作用于裁剪，框内所见即所得 ----------
-// 平移钳制：图片至少覆盖裁剪框（无需铺满整个画布），未放大时也有平移空间
-function clampView() {
-  const v = state.view, c = state.crop;
-  v.tx = clamp(v.tx, c.x + c.w - stageCanvas.width  * v.zoom, c.x);
-  v.ty = clamp(v.ty, c.y + c.h - stageCanvas.height * v.zoom, c.y);
-}
-
-function resetView() {
-  state.view = { zoom: 1, tx: 0, ty: 0 };
-}
-
-stageBox.addEventListener('wheel', e => {
-  if (state.mode === 'single' && state.img) {
-    e.preventDefault();
-    const v = state.view;
-    // 滚轮上放大、下缩小；缩小只能在已放大基础上回收，最小 zoom=1（恰好铺满的原始尺寸）
-    const z = clamp(v.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), 1, 8);
-    if (z === v.zoom) return;
-    const f = z / v.zoom;          // 以裁剪框中心为锚点缩放，保持取景主体稳定
-    const ccx = state.crop.x + state.crop.w / 2, ccy = state.crop.y + state.crop.h / 2;
-    v.tx = ccx - (ccx - v.tx) * f;
-    v.ty = ccy - (ccy - v.ty) * f;
-    v.zoom = z;
-    clampView();
-    drawStage();
-    renderPreview();
-    return;
+  function heartPath(x, y, s){
+    ctx.beginPath();
+    ctx.moveTo(x, y + s * .32);
+    ctx.bezierCurveTo(x, y, x - s * .5, y - s * .18, x - s * .5, y + s * .12);
+    ctx.bezierCurveTo(x - s * .5, y + s * .42, x, y + s * .62, x, y + s * .8);
+    ctx.bezierCurveTo(x, y + s * .62, x + s * .5, y + s * .42, x + s * .5, y + s * .12);
+    ctx.bezierCurveTo(x + s * .5, y - s * .18, x, y, x, y + s * .32);
+    ctx.closePath();
   }
-  if (state.mode === 'collage' && state.images.length) {
-    e.preventDefault();
-    // 光标所在格即目标格：缩放该格图片（最小 zoom=1：cover 铺满 / 自由档为完整展示）
-    const r = stageCanvas.getBoundingClientRect();
-    const idx = hitCell(e.clientX - r.left, e.clientY - r.top);
-    if (idx < 0) return;
-    state.activeCell = idx;
-    const v = state.cellView[idx];
-    const z = clamp(v.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), 1, 8);
-    if (z === v.zoom) return;
-    const f = z / v.zoom;        // 格子中心为锚点，已有平移偏移随缩放等比放大
-    v.dx *= f; v.dy *= f;
-    v.zoom = z;
-    clampCellView(idx, collageRects()[idx]);
-    buildCollage();
-  }
-}, { passive: false });
-
-window.addEventListener('keydown', e => {
-  if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
-  const dir = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
-  if (!dir) return;
-  if (state.mode === 'single' && state.img) {
-    e.preventDefault();
-    state.view.tx += dir[0] * 20;
-    state.view.ty += dir[1] * 20;
-    clampView();
-    drawStage();
-    renderPreview();
-  } else if (state.mode === 'collage' && state.images.length) {
-    e.preventDefault();
-    const i = state.activeCell, v = state.cellView[i];
-    if (!v) return;
-    const rc = collageRects()[i];
-    v.dx += dir[0] * rc.w * 0.05;   // 每次平移格宽的 5%
-    v.dy += dir[1] * rc.h * 0.05;
-    clampCellView(i, rc);
-    buildCollage();
-  }
-});
-
-// ---------- 预览与导出 ----------
-// 显示坐标 -> 原图坐标（扣除视图平移与缩放：框内所见即导出所得）
-function getSrcCrop() {
-  const k = state.scale * state.view.zoom, c = state.crop, v = state.view;
-  return { sx: (c.x - v.tx) / k, sy: (c.y - v.ty) / k, sw: c.w / k, sh: c.h / k };
-}
-
-function renderPreview() {
-  if (state.mode === 'collage' ? !state.images.length : !state.img) return;
-  // 预览区与原图区保持同宽高，预览图在其中居中
-  const bw = stageCanvas.width, bh = stageCanvas.height;
-  const ctx = previewCanvas.getContext('2d');
-  if (state.mode === 'collage') {
-    previewCanvas.width = bw; previewCanvas.height = bh;
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, bw, bh);
-    drawCollageCells(ctx, bw, collageRects());   // 不带选中高亮
-    drawWatermark(ctx, bw, bh);
-  } else {
-    const { sx, sy, sw, sh } = getSrcCrop();
-    const p  = Math.min(bw / sw, bh / sh);
-    const pw = Math.max(1, Math.round(sw * p));
-    const ph = Math.max(1, Math.round(sh * p));
-    previewCanvas.width  = pw;
-    previewCanvas.height = ph;
-    ctx.drawImage(state.img, sx, sy, sw, sh, 0, 0, pw, ph);
-    drawWatermark(ctx, pw, ph);
-  }
-  previewCanvas.hidden = false;
-  document.getElementById('previewHint').hidden = true;
-}
-
-// ---------- 智能取色：结合整图色调与区域底色的美学配色 ----------
-const relLum = (r, g, b) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;   // 相对亮度 0~1
-
-function rgbToHsl(r, g, b) {                       // 输入 0~255 → [h:0~360, s:0~1, l:0~1]
-  r /= 255; g /= 255; b /= 255;
-  const max = Math.max(r, g, b), min = Math.min(r, g, b);
-  const l = (max + min) / 2;
-  if (max === min) return [0, 0, l];
-  const d = max - min;
-  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-  let h;
-  if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
-  else if (max === g) h = (b - r) / d + 2;
-  else h = (r - g) / d + 4;
-  return [h * 60, s, l];
-}
-
-function hslToRgb(h, s, l) {                       // → [r,g,b] 0~255
-  const k = n => (n + h / 30) % 12;
-  const a = s * Math.min(l, 1 - l);
-  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
-  return [f(0), f(8), f(4)].map(v => Math.round(v * 255));
-}
-
-const rgbHex = ([r, g, b]) => '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
-const isDark = hex => relLum(parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)) < 0.5;
-
-// 采样文字覆盖区域的平均颜色
-function sampleRegion(ctx, text, x, y, fontPx, align, base) {
-  const W = ctx.canvas.width, H = ctx.canvas.height;
-  const tw = ctx.measureText(text).width;
-  const bx = align === 'center' ? x - tw / 2 : align === 'right' ? x - tw : x;
-  const by = base === 'middle' ? y - fontPx / 2 : base === 'bottom' ? y - fontPx : y;
-  const rx = Math.max(0, Math.floor(bx)), ry = Math.max(0, Math.floor(by));
-  const rw = Math.min(W - rx, Math.ceil(tw)), rh = Math.min(H - ry, Math.ceil(fontPx));
-  if (rw <= 0 || rh <= 0) return null;
-  const d = ctx.getImageData(rx, ry, rw, rh).data;
-  let r = 0, g = 0, b = 0;
-  const n = rw * rh;
-  for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
-  return { r: r / n, g: g / n, b: b / n };
-}
-
-// 美学取色：区域互补色定色相（对比）→ 整图饱和度定浓淡（和谐）→ 区域亮度定明暗（可读）→ 对比度兜底
-function pickBestColor(ctx, text, x, y, fontPx, align, base, avgColor) {
-  const region = sampleRegion(ctx, text, x, y, fontPx, align, base);
-  if (!region) return '#ffffff';
-  const regionLum = relLum(region.r, region.g, region.b);
-  const lightBg = regionLum > 0.5;
-  const fallback = lightBg ? '#1a1a1a' : '#ffffff';
-  const [hr, sr] = rgbToHsl(region.r, region.g, region.b);
-  const [hi, si] = avgColor ? rgbToHsl(avgColor[0], avgColor[1], avgColor[2]) : [0, 0];
-
-  // 色相：区域有彩色 → 取其互补色形成对比；区域无彩色 → 呼应整图主色
-  let h = null;
-  if (sr > 0.12) h = (hr + 180) % 360;
-  else if (si > 0.12) h = hi;
-  if (h === null) return fallback;                 // 整图近乎无彩色 → 黑/白最稳妥
-
-  const s = Math.min(0.65, Math.max(0.32, si * 0.9 + 0.25));  // 跟随整图艳丽程度，保持克制
-  const l = lightBg ? 0.26 : 0.78;                            // 亮底深字 / 暗底浅字
-  const rgb = hslToRgb(h, s, l);
-  // 可读性兜底：与底色对比度不足则退回黑/白
-  const cLum = relLum(rgb[0], rgb[1], rgb[2]);
-  if ((Math.max(regionLum, cLum) + 0.05) / (Math.min(regionLum, cLum) + 0.05) < 2.2) return fallback;
-  return rgbHex(rgb);
-}
-
-// 在 W×H 画布上绘制水印（预览与导出共用同一逻辑，保证效果一致）
-function drawWatermark(ctx, W, H, timeText = state.timeText, avgColor = energy && energy.avgColor) {
-  const wm = state.wm;
-  if (wm.type === 'none') return;
-  const text = wm.type === 'time' ? timeText : wm.text;
-  if (!text || !text.trim()) return;
-  const fontPx = Math.max(8, W * wm.sizePct / 100) * 1.2;
-  const m = fontPx * 0.6;   // 边距
-  const posMap = {
-    tl: [m,     m,     'left',   'top'],
-    tc: [W / 2, m,     'center', 'top'],
-    tr: [W - m, m,     'right',  'top'],
-    cl: [m,     H / 2, 'left',   'middle'],
-    cc: [W / 2, H / 2, 'center', 'middle'],
-    cr: [W - m, H / 2, 'right',  'middle'],
-    bl: [m,     H - m, 'left',   'bottom'],
-    bc: [W / 2, H - m, 'center', 'bottom'],
-    br: [W - m, H - m, 'right',  'bottom'],
-  };
-  const [x, y, align, base] = posMap[wm.pos];
-  ctx.save();
-  // 艺术手写体（Caveat，加载失败自动回退系统手写体；中文回退系统默认字体）
-  ctx.font = `600 ${fontPx}px Caveat, "Segoe Script", "Brush Script MT", cursive`;
-  ctx.letterSpacing = Math.round(fontPx * 0.06) + 'px';  // 加宽字距，不支持的浏览器自动忽略
-  ctx.textAlign = align;
-  ctx.textBaseline = base;
-  ctx.globalAlpha = wm.opacity;
-  // 智能颜色：结合整图色调与文字区域底色，按美学原则取色
-  const color = wm.smartColor
-    ? pickBestColor(ctx, text, x, y, fontPx, align, base, avgColor)
-    : wm.color;
-  ctx.fillStyle = color;
-  ctx.shadowColor = isDark(color) ? 'rgba(255,255,255,.45)' : 'rgba(0,0,0,.35)';
-  ctx.shadowBlur = fontPx * 0.15;
-  ctx.fillText(text, x, y);
-  ctx.restore();
-}
-
-// ---------- 时间水印：从文件名解析时间 ----------
-function parseTimeFromName(name) {
-  const s = name.replace(/\.[a-z0-9]+$/i, '');
-  // 1) 日期时间：20231025_143052 / 2023-10-25 14-30-52 / 2023.10.25 / 2023年10月25日14时30分
-  let m = s.match(/(19\d{2}|20\d{2})[-_./年]?(0[1-9]|1[0-2])[-_./月]?(0[1-9]|[12]\d|3[01])日?(?:[\sT_-]*([01]\d|2[0-3])[-_.:时]?([0-5]\d)(?:[-_.:分]?([0-5]\d))?秒?)?/);
-  if (m) return { y: +m[1], mo: +m[2], d: +m[3], h: m[4] != null ? +m[4] : null, mi: m[5] != null ? +m[5] : null };
-  // 2) 13位毫秒时间戳：mmexport1698234567890（微信导出）
-  m = s.match(/(\d{13})/);
-  if (m) {
-    const dt = new Date(+m[1]);
-    if (!isNaN(dt.getTime()) && dt.getFullYear() >= 2001 && dt.getFullYear() <= 2100) {
-      return { y: dt.getFullYear(), mo: dt.getMonth() + 1, d: dt.getDate(), h: dt.getHours(), mi: dt.getMinutes() };
+  let t = 0;
+  function frame(){
+    t += .016;
+    ctx.clearRect(0, 0, W, H);
+    for (const p of stars){
+      p.x += p.vx; p.y += p.vy;
+      const dx = p.x - mouse.x, dy = p.y - mouse.y, d2 = dx * dx + dy * dy;
+      if (d2 < 14400){ const d = Math.sqrt(d2) || 1; p.x += dx / d * .6; p.y += dy / d * .6; }
+      if (p.x < -5) p.x = W + 5; if (p.x > W + 5) p.x = -5;
+      if (p.y < -5) p.y = H + 5; if (p.y > H + 5) p.y = -5;
+      const a = p.base * (0.55 + 0.45 * Math.sin(t * p.tw + p.phase));
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${p.color},${a.toFixed(3)})`;
+      ctx.fill();
     }
-  }
-  return null;
-}
-
-function fmtTime(t) {
-  const p = n => String(n).padStart(2, '0');
-  return `${t.y}.${p(t.mo)}.${p(t.d)}` + (t.h != null ? ` ${p(t.h)}:${p(t.mi)}` : '');
-}
-
-// 解析并缓存时间水印文字；失败时按需弹窗报错
-function resolveTimeText(alertOnFail) {
-  state.timeText = null;
-  if (!state.fileName) return;
-  const t = parseTimeFromName(state.fileName);
-  if (t) { state.timeText = fmtTime(t); return; }
-  if (alertOnFail) {
-    alert(`无法从文件名「${state.fileName}」中解析出拍摄时间，时间水印未应用。\n\n支持的命名示例：\n· IMG_20231025_143052.jpg\n· 2023-10-25 14-30-52.jpg\n· 2023年10月25日.jpg\n· mmexport1698234567890.jpg（微信导出）`);
-  }
-}
-
-// ---------- 智能定位：显著性能量分析 ----------
-// 缩小图 + 灰度梯度能量 + 积分图，窗口能量 O(1) 查询
-function buildEnergy(img) {
-  const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
-  const sw = 96;
-  const sh = Math.max(1, Math.round(sw * ih / iw));
-  const c = document.createElement('canvas');
-  c.width = sw; c.height = sh;
-  const cx = c.getContext('2d', { willReadFrequently: true });
-  cx.drawImage(img, 0, 0, sw, sh);
-  const d = cx.getImageData(0, 0, sw, sh).data;
-  const gray = new Float32Array(sw * sh);
-  let rSum = 0, gSum = 0, bSum = 0;
-  for (let i = 0; i < gray.length; i++) {
-    gray[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
-    rSum += d[i * 4]; gSum += d[i * 4 + 1]; bSum += d[i * 4 + 2];
-  }
-  const W1 = sw + 1;
-  const integral = new Float64Array(W1 * (sh + 1));
-  for (let y = 0; y < sh; y++) {
-    let rowSum = 0;
-    for (let x = 0; x < sw; x++) {
-      const gx = x + 1 < sw ? Math.abs(gray[y * sw + x + 1] - gray[y * sw + x]) : 0;
-      const gy = y + 1 < sh ? Math.abs(gray[(y + 1) * sw + x] - gray[y * sw + x]) : 0;
-      rowSum += gx + gy;
-      integral[(y + 1) * W1 + x + 1] = integral[y * W1 + x + 1] + rowSum;
+    for (const h of hearts){
+      h.y -= h.vy; h.x += h.vx + Math.sin(t + h.wob) * .3;
+      if (h.y < -40){ Object.assign(h, newHeart(false)); }
+      ctx.fillStyle = `rgba(${h.color},${h.a})`;
+      heartPath(h.x, h.y, h.s);
+      ctx.fill();
     }
+    if (!document.hidden) requestAnimationFrame(frame);
   }
-  return { sw, sh, integral, avgColor: [rSum / gray.length, gSum / gray.length, bSum / gray.length] };
-}
-
-function rectSum(en, x, y, w, h) {
-  const W1 = en.sw + 1, I = en.integral;
-  return I[(y + h) * W1 + x + w] - I[y * W1 + x + w] - I[(y + h) * W1 + x] + I[y * W1 + x];
-}
-
-// 在 W×H 画布内，为 w×h 的裁剪框搜索能量最高的位置
-function smartPosition(en, W, H, w, h) {
-  if (!en) return null;
-  const kw = Math.max(1, Math.round(w / W * en.sw));
-  const kh = Math.max(1, Math.round(h / H * en.sh));
-  const maxX = en.sw - kw, maxY = en.sh - kh;
-  if (maxX < 0 || maxY < 0) return null;
-  let best = -1, bx = 0, by = 0;
-  for (let y = 0; y <= maxY; y++) {
-    for (let x = 0; x <= maxX; x++) {
-      const e = rectSum(en, x, y, kw, kh);
-      if (e > best) { best = e; bx = x; by = y; }
-    }
-  }
-  return { x: bx / en.sw * W, y: by / en.sh * H };
-}
-
-// ---------- 水印控件 ----------
-const bind = (id, fn) => document.getElementById(id).addEventListener('input', fn);
-const wmPosSelect = document.getElementById('wmPos');
-const wmTextField = document.getElementById('wmTextField');
-bind('wmType', e => {
-  state.wm.type = e.target.value;
-  wmTextField.hidden = state.wm.type !== 'text';
-  document.getElementById('wmColor').disabled = state.wm.smartColor;   // 修复：类型切换后取色器禁用态未同步
-  // 各类型默认位置：时间水印左下，文字水印右下
-  state.wm.pos = state.wm.type === 'time' ? 'bl' : 'br';
-  wmPosSelect.value = state.wm.pos;
-  if (state.wm.type === 'time') resolveTimeText(true);   // 应用时间水印，失败则报错
-  updateSummaries();
-  renderPreview();
-});
-bind('smartCrop', e => {
-  state.smartCrop = e.target.checked;
-  updateSummaries();
-  if (state.mode === 'collage') { if (state.images.length) buildCollage(); }
-  else if (state.img && !isNaN(state.ratio)) applyRatio(state.ratio);
-});
-bind('wmText',    e => { state.wm.text     = e.target.value;        renderPreview(); });
-bind('wmColor',   e => { state.wm.color    = e.target.value;        renderPreview(); });
-bind('smartColor', e => {
-  state.wm.smartColor = e.target.checked;
-  document.getElementById('wmColor').disabled = e.target.checked;
-  updateSummaries();
-  renderPreview();
-});
-bind('wmPos',     e => { state.wm.pos      = e.target.value;        updateSummaries(); renderPreview(); });
-bind('wmSize',    e => { state.wm.sizePct  = +e.target.value;
-                         document.getElementById('wmSizeVal').textContent = e.target.value;
-                         renderPreview(); });
-bind('wmOpacity', e => { state.wm.opacity  = e.target.value / 100;
-                         document.getElementById('wmOpacityVal').textContent = e.target.value;
-                         renderPreview(); });
-
-// ---------- 保存（按原图分辨率导出） ----------
-// ---------- 保存 ----------
-const isJpeg = () => document.getElementById('fmt').value === 'jpeg';
-
-function downloadCanvas(canvas) {
-  const jpeg = isJpeg();
-  let src = canvas;
-  if (jpeg) {   // JPEG 无透明通道，先铺白底
-    src = document.createElement('canvas');
-    src.width = canvas.width; src.height = canvas.height;
-    const c = src.getContext('2d');
-    c.fillStyle = '#fff'; c.fillRect(0, 0, src.width, src.height);
-    c.drawImage(canvas, 0, 0);
-  }
-  src.toBlob(blob => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `edited_${Date.now()}.${jpeg ? 'jpg' : 'png'}`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  }, jpeg ? 'image/jpeg' : 'image/png', jpeg ? 0.92 : undefined);
-}
-
-// 拼图导出：以源图分辨率最高的单元格推算倍率（上限 8192px 宽）
-function saveCollage() {
-  const W = stageCanvas.width, H = stageCanvas.height;
-  const rects = collageRects();
-  let scale = 1;
-  rects.forEach((rc, i) => {
-    const v = state.cellView[i];
-    const fit = cellFit(i, rc);
-    scale = Math.max(scale, state.images[i].naturalWidth / (fit.w * (v ? v.zoom : 1)));
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) requestAnimationFrame(frame);
   });
-  scale = Math.min(scale, 8192 / W);
-  const out = document.createElement('canvas');
-  out.width = Math.round(W * scale); out.height = Math.round(H * scale);
-  const ctx = out.getContext('2d');
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, out.width, out.height);
-  ctx.scale(scale, scale);
-  drawCollageCells(ctx, W, rects);              // 显示坐标绘制，由 transform 放大
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  drawWatermark(ctx, out.width, out.height);
-  downloadCanvas(out);
-}
-
-document.getElementById('saveBtn').addEventListener('click', () => {
-  if (state.mode === 'collage' ? !state.images.length : !state.img) return;
-  if (state.wm.type === 'time' && !state.timeText) { resolveTimeText(true); return; }  // 应用时间水印失败时报错
-  if (state.mode === 'collage') { saveCollage(); return; }
-  const { sx, sy, sw, sh } = getSrcCrop();
-  const out = document.createElement('canvas');
-  out.width  = Math.round(sw);
-  out.height = Math.round(sh);
-  const ctx = out.getContext('2d');
-  ctx.drawImage(state.img, sx, sy, sw, sh, 0, 0, out.width, out.height);
-  drawWatermark(ctx, out.width, out.height);
-  downloadCanvas(out);
-});
-
-// ---------- 批处理 ----------
-let srcDir = null, dstDir = null;
-const batchBtn = document.getElementById('batchBtn');
-const batchProgress = document.getElementById('batchProgress');
-
-if (!window.showDirectoryPicker) {
-  document.getElementById('srcDirBtn').disabled = true;
-  document.getElementById('dstDirBtn').disabled = true;
-  batchProgress.textContent = '当前浏览器不支持目录访问，请使用 Chrome / Edge';
-}
-
-document.getElementById('srcDirBtn').addEventListener('click', async () => {
-  try {
-    srcDir = await showDirectoryPicker({ mode: 'read' });
-    document.getElementById('srcDirName').textContent = srcDir.name;
-    batchBtn.disabled = !(srcDir && dstDir);
-  } catch (e) { /* 用户取消选择 */ }
-});
-
-document.getElementById('dstDirBtn').addEventListener('click', async () => {
-  try {
-    dstDir = await showDirectoryPicker({ mode: 'readwrite' });
-    document.getElementById('dstDirName').textContent = dstDir.name;
-    batchBtn.disabled = !(srcDir && dstDir);
-  } catch (e) { /* 用户取消选择 */ }
-});
-
-// 按当前设置处理单张图片，返回 PNG Blob；时间水印解析失败抛出 no-time
-async function processOne(file) {
-  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  const W = bmp.width, H = bmp.height;
-  // 6寸按每张图片的实际方向解析比例（横版3:2 / 竖版2:3），其余档位用当前值
-  const r = state.ratioKey === '6inch' ? (H > W ? 2 / 3 : 1.5) : state.ratio;
-  const { w, h, cx, cy } = largestBox(W, H, r);                // 与交互一致的最大框
-  let x = cx, y = cy;
-  // 智能定位 / 智能取色需要能量图时才构建（省开销）
-  const needEnergy = (state.smartCrop && !isNaN(r)) || state.wm.smartColor;
-  const en = needEnergy ? buildEnergy(bmp) : null;
-  if (en && state.smartCrop && !isNaN(r)) {
-    const p = smartPosition(en, W, H, w, h);
-    if (p) { x = p.x; y = p.y; }
-  }
-  const out = document.createElement('canvas');
-  out.width = Math.round(w); out.height = Math.round(h);
-  const ctx = out.getContext('2d');
-  ctx.drawImage(bmp, x, y, w, h, 0, 0, out.width, out.height);
-  let timeText = null;
-  if (state.wm.type === 'time') {
-    const t = parseTimeFromName(file.name);
-    if (!t) { bmp.close(); throw new Error('no-time'); }
-    timeText = fmtTime(t);
-  }
-  drawWatermark(ctx, out.width, out.height, timeText, en && en.avgColor);
-  bmp.close();
-  return new Promise(res => out.toBlob(res, isJpeg() ? 'image/jpeg' : 'image/png', isJpeg() ? 0.92 : undefined));
-}
-
-batchBtn.addEventListener('click', async () => {
-  // 收集源目录第一层的图片文件，按文件名自然排序（编号可预期）
-  const files = [];
-  for await (const entry of srcDir.values()) {
-    if (entry.kind === 'file' && /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(entry.name)) files.push(entry);
-  }
-  files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  if (!files.length) { batchProgress.textContent = '源目录中未找到图片文件'; return; }
-  const nameMode = document.getElementById('nameMode').value;
-  batchBtn.disabled = true;
-  let ok = 0;
-  const failed = [];
-  for (let i = 0; i < files.length; i++) {
-    batchProgress.textContent = `处理中 ${i + 1}/${files.length}：${files[i].name}`;
-    try {
-      const blob = await processOne(await files[i].getFile());
-      const outName = (nameMode === 'num' ? String(i + 1) : files[i].name.replace(/\.[^.]+$/, '')) + (isJpeg() ? '.jpg' : '.png');
-      const fh = await dstDir.getFileHandle(outName, { create: true });
-      const wts = await fh.createWritable();
-      await wts.write(blob);
-      await wts.close();
-      ok++;
-    } catch (err) {
-      failed.push(files[i].name + (err && err.message === 'no-time' ? '（文件名无时间信息）' : ''));
-    }
-  }
-  batchProgress.textContent = `完成：成功 ${ok}/${files.length}`;
-  if (failed.length) alert(`以下 ${failed.length} 个文件处理失败：\n` + failed.join('\n'));
-  batchBtn.disabled = false;
-});
-
-// ---------- 折叠面板：同时只展开一个 ----------
-document.querySelectorAll('.acc-header').forEach(h => {
-  h.addEventListener('click', () => {
-    const panel = h.parentElement;
-    const wasOpen = panel.classList.contains('open');
-    document.querySelectorAll('.accordion').forEach(p => p.classList.remove('open'));
-    if (!wasOpen) panel.classList.add('open');
-  });
-});
-
-// 收起时在标题栏显示已选择的设置项摘要
-function updateSummaries() {
-  const activeBtn = document.querySelector('#ratioGroup .btn.active');
-  document.getElementById('cropSummary').textContent =
-    (activeBtn ? activeBtn.textContent : '') + (state.smartCrop ? ' · 智能定位' : '');
-  const wm = state.wm;
-  let s = '无';
-  if (wm.type !== 'none') {
-    s = (wm.type === 'time' ? '时间水印' : '文字水印') + ' · ' + wmPosSelect.selectedOptions[0].textContent;
-    if (wm.smartColor) s += ' · 智能颜色';
-  }
-  document.getElementById('wmSummary').textContent = s;
-}
-updateSummaries();
-
-// ---------- 批处理弹框 ----------
-const batchModal = document.getElementById('batchModal');
-document.getElementById('batchOpenBtn').addEventListener('click', () => { batchModal.hidden = false; });
-document.getElementById('batchCloseBtn').addEventListener('click', () => { batchModal.hidden = true; });
-batchModal.addEventListener('click', e => {
-  if (e.target === batchModal && !batchBtn.disabled) batchModal.hidden = true;  // 批处理运行中禁止误关
-});
-
-// 艺术字体加载完成后重绘一次（加载失败自动回退系统手写体）
-if (document.fonts && document.fonts.load) {
-  document.fonts.load('600 20px Caveat').then(() => renderPreview()).catch(() => {});
-}
+  addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; }, { passive:true });
+  addEventListener('mouseleave', () => { mouse.x = -9e9; mouse.y = -9e9; });
+  addEventListener('resize', resize);
+  resize();
+  requestAnimationFrame(frame);
+})();
 </script>
 </body>
 </html>
