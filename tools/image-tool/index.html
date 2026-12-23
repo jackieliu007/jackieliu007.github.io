@@ -24,7 +24,7 @@
   .li-row { display: flex; gap: 2px; flex: 1; }
   .li-row i { flex: 1; background: #c9cdd4; border-radius: 1px; }
   .layout-btn.active .li-row i { background: rgba(255,255,255,.9); }
-  main { display: flex; gap: 20px; padding: 20px; align-items: flex-start; }
+  main { display: flex; gap: 20px; padding: 20px; flex-wrap: wrap; align-items: flex-start; }
   .panel { background: #fff; border-radius: 8px; padding: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
   .panel h2 { font-size: 14px; color: #666; margin-bottom: 12px; font-weight: 600; }
   #stagePanel { max-width: 100%; overflow: auto; }
@@ -41,6 +41,11 @@
   .handle[data-handle="sw"] { left: -7px; bottom: -7px; cursor: nesw-resize; }
   .handle[data-handle="se"] { right: -7px; bottom: -7px; cursor: nwse-resize; }
   .side { display: flex; flex-direction: column; gap: 20px; width: 350px; max-width: 350px; flex: none; }
+  /* 窗口较窄（媒体区三列共享宽度 < 260px）：设置区换行铺满，两个手风琴横向排布 */
+  @media (max-width: 1013px) {
+    .side { width: auto; max-width: none; flex: 1 1 100%; flex-direction: row; flex-wrap: wrap; }
+    .side .panel { flex: 1 1 300px; }
+  }
   .field { margin-bottom: 12px; }
   .field label { display: block; font-size: 13px; color: #555; margin-bottom: 4px; }
   .field input[type="text"], .field select { width: 100%; padding: 6px 8px; border: 1px solid #d9d9d9; border-radius: 6px; font-size: 14px; }
@@ -229,12 +234,12 @@ const stageBox      = document.getElementById('stageBox');
 const MIN_CROP = 20;                           // 裁剪框最小尺寸(px)
 const previewBox = document.getElementById('previewBox');
 
-// 媒体区可用尺寸：高度保证首屏不纵向滚动可见，宽度为扣除设置区(350px)后的剩余一半
+// 媒体区可用尺寸：窗口足够宽时三列同行（原图|预览|设置350px）；较窄时设置区换行，媒体区平分整行宽度
 function mediaMax() {
-  return {
-    w: Math.max(200, (window.innerWidth - 500) / 2),   // 500 = 设置区350 + main边距/间距/面板内边距约150
-    h: Math.max(200, window.innerHeight - 180),        // 180 = header + main边距 + 面板标题与内边距
-  };
+  const w3 = (window.innerWidth - 494) / 2;   // 三列共享：设置区350 + main边距/间距/面板内边距约144
+  const w2 = (window.innerWidth - 124) / 2;   // 两列平分：仅扣main边距、媒体间距与面板内边距
+  const w = w3 >= 260 ? w3 : w2;              // 三列下媒体区过窄（<260px）时切换为换行布局
+  return { w: Math.max(200, w), h: Math.max(200, window.innerHeight - 180) };
 }
 
 // 原图/预览区设为同宽高的固定媒体区（视口）
@@ -583,6 +588,7 @@ stageCanvas.addEventListener('pointercancel', () => {
 
 // 按当前比例、布局与媒体区尺寸构建拼图到主画布；drag 为拖拽换位状态
 function buildCollage(drag = null) {
+  sizeMediaBoxes();                     // 窗口尺寸变化后同步媒体框（拼图模式无 layoutStage）
   const pattern = collagePattern();
   const { w: maxW, h: maxH } = mediaMax();
   let outW, outH, rects;
